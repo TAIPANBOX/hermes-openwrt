@@ -24,7 +24,9 @@ def main() -> int:
                  "API_SERVER_KEY", "API_SERVER_HOST", "API_SERVER_PORT", "API_SERVER_ENABLED",
                  "API_SERVER_CORS_ORIGINS", "API_SERVER_MODEL_NAME",
                  "HERMES_OPENWRT_API", "HERMES_OPENWRT_API_PORT", "HERMES_OPENWRT_API_HOURLY",
-                 "HERMES_OPENWRT_API_BUDGET")
+                 "HERMES_OPENWRT_API_BUDGET",
+                 # hermes.main.api_mode: a .env naming it would choose the protocol, not UCI.
+                 "HERMES_OPENWRT_API_MODE")
     # The further providers' keys, as the exec wrapper exported them from their UCI key
     # files: an upstream .env must not replace them either.
     protected += tuple(sorted(name for name in os.environ
@@ -62,8 +64,18 @@ def main() -> int:
         # the Responses API on OpenAI's own hosts, the native Messages protocol on Anthropic's,
         # by upstream's own host tests, chat completions everywhere else. Any other transport
         # is one UCI never chose.
+        # hermes.main.api_mode, when the owner named one, is that transport, in upstream's own
+        # spelling and only one the host does not override (set-toolsets.py uci_api_mode).
         from hermes_cli.providers import host_mandated_api_mode, is_official_openai_host
-        if is_official_openai_host(endpoint):
+        from hermes_cli.runtime_provider import _parse_api_mode
+        named_mode = os.environ.get("HERMES_OPENWRT_API_MODE", "")
+        if named_mode:
+            mandated = ("codex_responses" if is_official_openai_host(endpoint)
+                        else host_mandated_api_mode(endpoint))
+            if _parse_api_mode(named_mode) != named_mode or (mandated and mandated != named_mode):
+                raise RuntimeConflict("hermes.main.api_mode is not a mode upstream takes for this endpoint")
+            mode = named_mode
+        elif is_official_openai_host(endpoint):
             mode = "codex_responses"
         elif host_mandated_api_mode(endpoint) == "anthropic_messages":
             mode = "anthropic_messages"

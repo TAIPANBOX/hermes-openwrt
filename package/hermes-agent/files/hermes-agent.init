@@ -581,6 +581,9 @@ start_service() {
 	config_get profile_set    main profile ''
 	config_get max_turns      main max_turns '20'
 	config_get_bool llm_gateway main llm_gateway 0
+	# The protocol of base_url, when its host does not say it: upstream's own setting, handed on
+	# (set-toolsets.py uci_api_mode refuses a mode upstream does not take or the host overrides).
+	config_get api_mode       main api_mode ''
 
 	# Three profiles, chosen in /etc/config/hermes, and one old name. owner (what applies
 	# wherever none is set, existing routers included) runs the agent as the unprivileged
@@ -691,6 +694,11 @@ start_service() {
 		echo "$NAME: the model '$model' comes from llm-gateway at $base_url, as its client $LLMGW_CLIENT; base_url and key_file in /etc/config/hermes are kept and not used while hermes.main.llm_gateway is on" >&2
 	fi
 	[ -n "$base_url" ] || { echo "$NAME: base_url is empty in /etc/config/hermes" >&2; return 1; }
+	# llm-gateway speaks chat completions alone, so a protocol named for base_url cannot follow it there.
+	if [ "$llm_gateway" = 1 ] && [ -n "$api_mode" ]; then
+		echo "$NAME: hermes.main.api_mode is for base_url, and llm-gateway is on; 'uci delete hermes.main.api_mode' or turn llm_gateway off" >&2
+		return 1
+	fi
 	key=$(read_secret "$key_file")
 	if [ -z "$key" ]; then
 		echo "$NAME: no API key in $key_file. Write the key there as a single line:" >&2
@@ -897,6 +905,7 @@ start_service() {
 		HERMES_OPENWRT_APPROVALS="$approvals" \
 		HERMES_OPENWRT_NETWORK="$agent_network" \
 		HERMES_OPENWRT_PROVIDERS="${providers#;}" \
+		HERMES_OPENWRT_API_MODE="$api_mode" \
 		PYTHONDONTWRITEBYTECODE=1 $DROP "$run_user" /usr/bin/python3 /usr/libexec/hermes-set-toolsets \
 		"$data_dir" "${toolsets#,}" "$mcp_url" "$base_url" "$model" "$profile" || return 1
 
@@ -931,6 +940,7 @@ start_service() {
 		HERMES_OPENWRT_NETWORK="$agent_network" \
 		HERMES_OPENWRT_READ_UBUS="$(printf '%s %s' "$MCP_READ_UBUS" "$MCP_CRON_READ_UBUS" | tr ' ' ',')" \
 		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
+		HERMES_OPENWRT_API_MODE="$api_mode" \
 		HERMES_OPENWRT_PROVIDERS="${providers#;}"
 	# The console's questions: on or off, and for on the port, the limits and the key file's PATH;
 	# the wrapper reads the key at exec, like every other.

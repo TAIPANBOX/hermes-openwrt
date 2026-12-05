@@ -1467,3 +1467,23 @@ any other `RELEASE`, and the next publish drops `24.10/` from the feed.
 Run builds before gates. `gate-runtime.sh` uses a disposable privileged container with
 its own cgroup namespace and read-only host mounts; never use host cgroup namespace.
 It makes no model API call. Test credentials are synthetic. Host tools are not installed.
+
+38. `@decided 2026-12-05` (paraphrased): an endpoint whose host does not say its protocol may be named
+    one by the owner, so a gateway in front of Anthropic's API on the router's loopback (the lab's, which
+    signs each call for the agent) is spoken to in Anthropic's Messages protocol; the package hands on
+    upstream's own setting for it and writes no choice of its own. `@claude` 2026-12-05, how
+    (0.21.5-r29): `hermes.main.api_mode`, unset by default; the init hands it to the bridge and to procd
+    as `HERMES_OPENWRT_API_MODE`, and refuses it while `llm_gateway` is on (that gateway speaks chat
+    completions alone). The bridge's `uci_api_mode` takes only what upstream's own
+    `runtime_provider._parse_api_mode` takes, in upstream's spelling, and refuses a mode the endpoint's
+    host overrides (OpenAI's own hosts speak Responses, Anthropic's Messages, whatever a config says);
+    then it writes the mode as the `uci` entry's `transport` (upstream's key for a named provider) and as
+    `model.api_mode` (bare `custom`), since `model.api_mode` alone moved only bare `custom`: `@measured`
+    on a Flint 2 at r28 on 2026-12-05, `resolve_runtime_provider()` with a copy of its configuration gave
+    `chat_completions` for the main route and `anthropic_messages` for `custom`, and both
+    `anthropic_messages` once the entry carried `transport`. The preflight requires that mode of both
+    routes when the variable is set, and a `.env` may not set it. Unset, nothing changes (invariant 34).
+    (test: `scripts/test-runtime.py` `test_api_mode_from_uci_puts_an_endpoint_on_the_messages_api`,
+    `test_api_mode_unset_leaves_the_mode_to_the_host`,
+    `test_api_mode_upstream_does_not_know_or_the_host_overrides_stops_the_start`; gate:
+    `scripts/gate-runtime.sh`)
