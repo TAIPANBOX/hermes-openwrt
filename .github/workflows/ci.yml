@@ -175,13 +175,15 @@ jobs:
       # of the fork's PR #22 (version 0.5.0.10, tag v0.5.0-taipanbox.10), which releases its PR #21: the
       # router's own bot (owner_approves_past_the_listener, `owner-bot`). Since 0.21.5-r25 it is ca97a09,
       # the merge of the fork's PR #25 (version 0.5.0.11, tag v0.5.0-taipanbox.11), which releases its PR #24:
-      # the router is told when the owner's chat changes (owner_bot_tells_the_router). Before them, baf6669
+      # the router is told when the owner's chat changes (owner_bot_tells_the_router). Since then it is
+      # 2577120, the merge of the fork's PR #28 (version 0.5.0.12, tag v0.5.0-taipanbox.12): the tool listing
+      # passes tokenfuse's poisoning scan, so a gateway no longer labels it suspected_injection. Before them, baf6669
       # (v0.5.0-taipanbox.1). scripts/build-openwrt-mcp.sh holds the same commit and refuses another.
       - uses: actions/checkout@v7
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)
         with:
           repository: TAIPANBOX/openwrt-mcp
-          ref: ca97a09d205ad9dff2c8ec454db0a73a22a6281b
+          ref: 2577120228c9748486d7e6f3f7f5903071252479
           path: openwrt-mcp-src
       - uses: actions/setup-go@v7
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)

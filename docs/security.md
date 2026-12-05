@@ -270,8 +270,8 @@ assistant, told what it cannot do, it said so at once, in one call.
 The package depends on openwrt-mcp, which is not in OpenWrt's feed, so this repository's
 feed carries a build of it from [TAIPANBOX/openwrt-mcp](https://github.com/TAIPANBOX/openwrt-mcp),
 a fork of [GlassOnTin/openwrt-mcp](https://github.com/GlassOnTin/openwrt-mcp) that adds the
-owner's second factor, built from a pinned commit of the fork's `main`, version 0.5.0.11 since
-0.21.5-r25 (`scripts/build-openwrt-mcp.sh`, which holds that commit, refuses another and uses that
+owner's second factor, built from a pinned commit of the fork's `main`, version 0.5.0.12 since
+0.21.5-r29 (`scripts/build-openwrt-mcp.sh`, which holds that commit, refuses another and uses that
 repository's own `mkapk.sh`; `.github/workflows/ci.yml` checks out the same one). From 0.5.0.9 its
 daemon is two processes: the listener the agent talks to on 127.0.0.1:8730 runs as the account
 `openwrt-mcp` with no capability and may start no program, and the root helper that decides and acts

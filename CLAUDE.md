@@ -1263,6 +1263,12 @@ any other `RELEASE`, and the next publish drops `24.10/` from the feed.
     r23 packages and a snapshot of the configuration are in `/root/rel-20261108/prev2`. 41.4 °C before, 41.5 to
     41.7 °C after.
 
+32a. `@claude` 2026-12-05: the pin moves to openwrt-mcp 0.5.0.12 (the fork's commit 2577120, the merge of its PR
+    #28, tag v0.5.0-taipanbox.12), in CI, `scripts/build-openwrt-mcp.sh` and CONTRIBUTING. Its tool descriptions
+    read declaratively and its CI runs tokenfuse's `mcp-scan --fail-on high` on the committed listing, so a gateway's
+    declared-tool scan no longer labels the listing suspected_injection (0.5.0.11 had two high findings, uci_get and
+    uci_apply). No hermes-agent release goes with it.
+
 32. `@claude` 2026-11-08, 0.21.5-r25: the package is gated beside openwrt-mcp 0.5.0.11 (the fork's commit
     ca97a09, the merge of its PR #25, tag v0.5.0-taipanbox.11, pinned in CI and `scripts/build-openwrt-mcp.sh`),
     which releases its PR #24: the bot takes the factor in one message or two, the agent is sent to the card, and
