@@ -609,9 +609,10 @@ class RuntimeTests(unittest.TestCase):
         gateway = subprocess.run(["python3", "-c", command], env=env, check=False, capture_output=True, text=True)
         self.assertEqual(gateway.returncode, 0, gateway.stderr)
 
-    def wrapper_env(self, endpoint, key="provider-runtime-canary"):
+    def wrapper_env(self, endpoint, key="provider-runtime-canary", **extra):
         # The real wrapper, as procd runs it, down to the exec of the gateway, which is replaced
-        # by a print of the environment the gateway would have started with.
+        # by a print of the environment the gateway would have started with. extra: more of
+        # procd's environment, as the init would set it.
         cli = Path("/usr/bin/hermes")
         original = cli.read_bytes()
         try:
@@ -619,7 +620,7 @@ class RuntimeTests(unittest.TestCase):
             key_file = self.home / "key"
             key_file.write_text(key)
             env = dict(self.env, HERMES_OPENWRT_TOOLSETS="memory", HERMES_OPENWRT_MCP_URL="",
-                       HERMES_MEM_MAX_MB="0", OPENAI_BASE_URL=endpoint, HERMES_MODEL="runtime-model")
+                       HERMES_MEM_MAX_MB="0", OPENAI_BASE_URL=endpoint, HERMES_MODEL="runtime-model", **extra)
             return subprocess.run(["sh", str(FILES / "hermes-gateway"), str(key_file)],
                                   env=env, check=False, capture_output=True, text=True)
         finally:
@@ -4166,6 +4167,69 @@ start_service; echo "start=$?"
         self.assertIn("startup refused", pre.stderr)
         self.assertNotIn("main-key-canary", pre.stdout + pre.stderr)
         self.assertEqual(self.config(), config)
+
+    # hermes.main.api_mode (0.21.5-r29). An endpoint in front of Anthropic's API that is not Anthropic's
+    # own host, a lab gate on the router's loopback that signs each call for the agent, speaks the
+    # Messages protocol too, but the bridge chose chat completions for it by host and upstream posted
+    # /v1/chat/completions there: on a Flint 2 at r28 on 2026-12-05 every turn was "HTTP 404" from the
+    # gate's proxy, which serves /v1/messages alone. Upstream has a key of its own for this, a named
+    # provider's `transport` and `model.api_mode`, and takes only the modes it knows; the option hands
+    # it on and chooses nothing.
+    LAB_GATE = "http://127.0.0.1:9/v1"
+
+    def test_api_mode_from_uci_puts_an_endpoint_on_the_messages_api(self):
+        endpoint = self.LAB_GATE
+        self.env = dict(self.env, HERMES_OPENWRT_API_MODE="anthropic_messages")
+        configured = self.configure(endpoint=endpoint, model="claude-haiku-5-5")
+        self.assertEqual(configured.returncode, 0, configured.stderr)
+        config = self.config()
+        self.assertEqual(config["model"]["api_mode"], "anthropic_messages")
+        self.assertEqual(config["providers"]["uci"]["transport"], "anthropic_messages")
+        # The real wrapper, bridge and preflight, down to the gateway's exec: both routes and the agent
+        # upstream builds speak the Messages protocol to the endpoint UCI names, with the main key.
+        started = self.wrapper_env(endpoint, key="main-key-canary", HERMES_OPENWRT_API_MODE="anthropic_messages")
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertNotIn("main-key-canary", started.stderr)
+        check = subprocess.run(["python3", "-c", self.ROUTES_CHECK, endpoint, "anthropic_messages"],
+                               env=gateway_json(started.stdout), check=False, capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr[-2000:])
+
+    def test_api_mode_unset_leaves_the_mode_to_the_host(self):
+        # Without the option nothing changes: chat completions there, and no transport in the entry.
+        self.env.pop("HERMES_OPENWRT_API_MODE", None)
+        self.assertEqual(self.configure(endpoint=self.LAB_GATE).returncode, 0)
+        config = self.config()
+        self.assertEqual(config["model"]["api_mode"], "chat_completions")
+        self.assertNotIn("transport", config["providers"]["uci"])
+        # And a mode the preflight did not see the option for is one UCI never chose: a config
+        # written with the option, started without it, is refused and left as it is.
+        self.env = dict(self.env, HERMES_OPENWRT_API_MODE="anthropic_messages")
+        self.assertEqual(self.configure(endpoint=self.LAB_GATE).returncode, 0)
+        config = self.config()
+        env = dict(self.env, OPENAI_BASE_URL=self.LAB_GATE, CUSTOM_BASE_URL=self.LAB_GATE,
+                   HERMES_MODEL="runtime-model", OPENAI_API_KEY="main-key-canary")
+        env.pop("HERMES_OPENWRT_API_MODE")
+        pre = subprocess.run(["python3", str(FILES / "runtime-check.py")], env=env, check=False,
+                             capture_output=True, text=True)
+        self.assertNotEqual(pre.returncode, 0, "a Messages route UCI did not name started")
+        self.assertIn("startup refused", pre.stderr)
+        self.assertNotIn("main-key-canary", pre.stdout + pre.stderr)
+        self.assertEqual(self.config(), config)
+
+    def test_api_mode_upstream_does_not_know_or_the_host_overrides_stops_the_start(self):
+        # A mode upstream does not take, or one the endpoint's host would override (Anthropic's own
+        # host speaks only Messages, OpenAI's only Responses), stops the start and leaves the file.
+        (self.home / "config.yaml").write_text("platform_toolsets: {}\n")
+        before = (self.home / "config.yaml").read_text()
+        for endpoint, mode in ((self.LAB_GATE, "anthropic"), (self.LAB_GATE, "messages; rm -rf /"),
+                               (self.ANTHROPIC_ENDPOINT, "chat_completions"),
+                               (self.OPENAI_ENDPOINTS[0], "chat_completions")):
+            with self.subTest(endpoint=endpoint, mode=mode):
+                self.env = dict(self.env, HERMES_OPENWRT_API_MODE=mode)
+                configured = self.configure(endpoint=endpoint)
+                self.assertNotEqual(configured.returncode, 0, configured.stdout)
+                self.assertIn("api_mode", configured.stderr)
+                self.assertEqual((self.home / "config.yaml").read_text(), before)
 
     def test_anthropic_main_model_keeps_its_key_from_a_provider_section(self):
         # Anthropic as the main model and again as a further provider, each with its own key, as the
