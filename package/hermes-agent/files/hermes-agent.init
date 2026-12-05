@@ -939,8 +939,8 @@ start_service() {
 		HERMES_OPENWRT_APPROVER_ID="$sec_approver" \
 		HERMES_OPENWRT_NETWORK="$agent_network" \
 		HERMES_OPENWRT_READ_UBUS="$(printf '%s %s' "$MCP_READ_UBUS" "$MCP_CRON_READ_UBUS" | tr ' ' ',')" \
-		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
 		HERMES_OPENWRT_API_MODE="$api_mode" \
+		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
 		HERMES_OPENWRT_PROVIDERS="${providers#;}"
 	# The console's questions: on or off, and for on the port, the limits and the key file's PATH;
 	# the wrapper reads the key at exec, like every other.
