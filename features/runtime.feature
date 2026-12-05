@@ -818,6 +818,12 @@ Feature: What is set on the router is what the gateway runs with
     Then the protocol is the one the host gives, and a mode written for the option but started without it stops the start
     # -> check_api_mode_unset_leaves_the_mode_to_the_host
 
+  Scenario: the protocol is not for an upstream .env to choose
+    Given an upstream .env that names the variable carrying hermes.main.api_mode
+    When the service starts, with the option set or unset
+    Then the start is refused with a line naming the variable, and the main key is in no output
+    # -> check_api_mode_is_not_for_a_dotenv_to_set
+
   Scenario: a protocol upstream does not know, or one the host would override, stops the start
     Given hermes.main.api_mode set to a mode upstream does not take, or chat completions on Anthropic's or OpenAI's own host
     When the service starts

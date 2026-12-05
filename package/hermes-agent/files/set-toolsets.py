@@ -391,7 +391,7 @@ def uci_api_mode(endpoint: str):
     setting on (a named provider's `transport`, `model.api_mode`) and chooses nothing: upstream's
     parser decides what it takes, in upstream's own spelling, and a mode the endpoint's host would
     override is refused, since upstream speaks that host's mode whatever a config says and the
-    start would be refused later with less said. runtime-check.py reads it through here too."""
+    start would be refused later with less said. runtime-check.py holds the same test, so keep the two alike."""
     raw = os.environ.get(API_MODE_ENV, "")
     if not raw:
         return None

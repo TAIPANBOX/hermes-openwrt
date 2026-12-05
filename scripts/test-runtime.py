@@ -4212,9 +4212,26 @@ start_service; echo "start=$?"
         pre = subprocess.run(["python3", str(FILES / "runtime-check.py")], env=env, check=False,
                              capture_output=True, text=True)
         self.assertNotEqual(pre.returncode, 0, "a Messages route UCI did not name started")
-        self.assertIn("startup refused", pre.stderr)
+        self.assertIn("conflicts with UCI", pre.stderr)
         self.assertNotIn("main-key-canary", pre.stdout + pre.stderr)
         self.assertEqual(self.config(), config)
+
+    def test_api_mode_is_not_for_a_dotenv_to_set(self):
+        # The protocol is UCI's: an upstream .env naming the variable stops the start, whether UCI
+        # names a mode or not, and the line names the variable.
+        self.env = dict(self.env, HERMES_OPENWRT_API_MODE="anthropic_messages")
+        self.assertEqual(self.configure(endpoint=self.LAB_GATE).returncode, 0)
+        for uci_mode in ("anthropic_messages", ""):
+            with self.subTest(uci_mode=uci_mode):
+                (self.home / ".env").write_text("HERMES_OPENWRT_API_MODE=chat_completions\n")
+                env = dict(self.env, OPENAI_BASE_URL=self.LAB_GATE, CUSTOM_BASE_URL=self.LAB_GATE,
+                           HERMES_MODEL="runtime-model", OPENAI_API_KEY="main-key-canary",
+                           HERMES_OPENWRT_API_MODE=uci_mode)
+                pre = subprocess.run(["python3", str(FILES / "runtime-check.py")], env=env, check=False,
+                                     capture_output=True, text=True)
+                self.assertNotEqual(pre.returncode, 0, "a .env chose the protocol")
+                self.assertIn("HERMES_OPENWRT_API_MODE", pre.stderr)
+                self.assertNotIn("main-key-canary", pre.stdout + pre.stderr)
 
     def test_api_mode_upstream_does_not_know_or_the_host_overrides_stops_the_start(self):
         # A mode upstream does not take, or one the endpoint's host would override (Anthropic's own
