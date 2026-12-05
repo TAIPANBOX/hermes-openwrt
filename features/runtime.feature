@@ -803,6 +803,33 @@ Feature: What is set on the router is what the gateway runs with
     Then it is spoken to as before, and on Anthropic's own address a route left the old way stops the start
     # -> check_messages_api_only_for_anthropic_itself
 
+  # @decided 2026-12-05: the lab's Hermes reaches its model only through the lab gate, which speaks
+  # Anthropic's Messages protocol on the router's loopback; the package hands upstream's own setting for
+  # the protocol on and writes no choice of its own.
+  Scenario: the owner names the protocol of an endpoint that is not Anthropic's own host
+    Given an endpoint on the router's loopback that speaks Anthropic's Messages protocol, and hermes.main.api_mode set to anthropic_messages
+    When the service starts
+    Then both routes and the agent upstream builds speak the Messages protocol to that endpoint with the main key
+    # -> check_api_mode_from_uci_puts_an_endpoint_on_the_messages_api
+
+  Scenario: without the option the endpoint's host still decides the protocol
+    Given hermes.main.api_mode unset
+    When the service starts
+    Then the protocol is the one the host gives, and a mode written for the option but started without it stops the start
+    # -> check_api_mode_unset_leaves_the_mode_to_the_host
+
+  Scenario: the protocol is not for an upstream .env to choose
+    Given an upstream .env that names the variable carrying hermes.main.api_mode
+    When the service starts, with the option set or unset
+    Then the start is refused with a line naming the variable, and the main key is in no output
+    # -> check_api_mode_is_not_for_a_dotenv_to_set
+
+  Scenario: a protocol upstream does not know, or one the host would override, stops the start
+    Given hermes.main.api_mode set to a mode upstream does not take, or chat completions on Anthropic's or OpenAI's own host
+    When the service starts
+    Then the start is refused with a line naming api_mode, and the agent's configuration is left as it was
+    # -> check_api_mode_upstream_does_not_know_or_the_host_overrides_stops_the_start
+
   Scenario: an Anthropic main model and an Anthropic provider section keep each its own key
     Given Anthropic as the main model and again as a further provider, each with a key of its own
     When the service starts

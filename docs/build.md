@@ -138,6 +138,7 @@ asyncio, multiprocessing, email, http, xml, decimal, curses, readline.
 - [x] A Console key (`sk-ant-usr-`) goes to Anthropic as an API key, never as Claude Code, which Anthropic refuses with a credit message (0.21.5-r27)
 - [x] netryx, the console on the same router, asks the agent a question that can only read: one route on the router's loopback with a key only root reads, openwrt-mcp's reads alone even in an open window, ten an hour and 0.50 USD a day, the answer back to the console and never to Telegram (0.21.5-r28)
 - [x] A question on Anthropic's own API is charged its model's list price, not the fallback rates, so the day's budget counts what the model costs (0.21.5-r28)
+- [x] An endpoint whose host does not say its protocol, a gateway in front of Anthropic's API on the router's loopback, is spoken to in the protocol `hermes.main.api_mode` names, as upstream's own setting; a mode upstream does not take or the host overrides stops the start (0.21.5-r29)
 
 ## Prior art, and what is not ours
 

@@ -382,6 +382,30 @@ def _main_api_mode(endpoint: str) -> str:
     return "chat_completions"
 
 
+# hermes.main.api_mode, as the init and the wrapper hand it on (0.21.5-r29).
+API_MODE_ENV = "HERMES_OPENWRT_API_MODE"
+
+
+def uci_api_mode(endpoint: str):
+    """hermes.main.api_mode for the main endpoint, or None when it is unset. It hands upstream's own
+    setting on (a named provider's `transport`, `model.api_mode`) and chooses nothing: upstream's
+    parser decides what it takes, in upstream's own spelling, and a mode the endpoint's host would
+    override is refused, since upstream speaks that host's mode whatever a config says and the
+    start would be refused later with less said. runtime-check.py holds the same test, so keep the two alike."""
+    raw = os.environ.get(API_MODE_ENV, "")
+    if not raw:
+        return None
+    from hermes_cli.runtime_provider import _parse_api_mode
+    mode = _parse_api_mode(raw)
+    if mode is None or mode != raw:
+        raise ValueError(f"hermes.main.api_mode {raw!r} is not a mode upstream takes")
+    from hermes_cli.providers import host_mandated_api_mode, is_official_openai_host
+    mandated = "codex_responses" if is_official_openai_host(endpoint) else host_mandated_api_mode(endpoint)
+    if mandated and mandated != mode:
+        raise ValueError(f"hermes.main.api_mode {mode!r} is one the endpoint's host overrides with {mandated!r}")
+    return mode
+
+
 def _key_env(name: str) -> str:
     return "HERMES_PROVIDER_" + name.upper().replace("-", "_") + "_KEY"
 
@@ -548,8 +572,12 @@ def main() -> int:
                 providers = {}
             if not isinstance(providers, dict):
                 raise TypeError("providers must be a mapping")
+            named_mode = uci_api_mode(endpoint)
             main_entry = {"name": f"Main ({urlsplit(endpoint).hostname})", "api": endpoint,
                           "key_env": "OPENAI_API_KEY", "default_model": model}
+            if named_mode:
+                # Upstream's key for a named provider's protocol (its v12 configs write it).
+                main_entry["transport"] = named_mode
             previous = providers.get(MAIN_PROVIDER)
             if previous is not None and not _main_entry(previous):
                 raise ValueError(f"providers.{MAIN_PROVIDER} is operator-owned; rename it before enabling the UCI model")
@@ -557,7 +585,7 @@ def main() -> int:
             # Both routes read this: the main entry, and bare `custom`, which upstream's
             # auxiliary clients resolve and which keeps a written mode over the host's own.
             model_config.update(default=model, provider=MAIN_PROVIDER, base_url=endpoint,
-                                api_mode=_main_api_mode(endpoint), api_key="${OPENAI_API_KEY}")
+                                api_mode=named_mode or _main_api_mode(endpoint), api_key="${OPENAI_API_KEY}")
             config["model"] = model_config
             # OPENAI_API_KEY holds the main key for whatever endpoint UCI names, and
             # upstream takes its mere presence to mean the OpenAI API itself is signed

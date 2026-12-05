@@ -231,7 +231,11 @@ esac
 # openwrt-mcp's reads alone even inside an open window, 10 an hour and 0.50 USD a day, the answer back to
 # the caller and never to Telegram; a question on Anthropic's API is charged its model's price (#103,
 # #104, Flint 2 2026-11-23). CLAUDE.md, invariant 37.
-PKGREL=${PKGREL:-28}
+# 0.21.5-r29: hermes.main.api_mode names the protocol of an endpoint whose host does not say it (a gateway
+# in front of Anthropic's API on the router's loopback), handed on as upstream's own transport and
+# model.api_mode; upstream decides what it takes, and a mode the host overrides stops the start (Flint 2
+# 2026-12-05). CLAUDE.md, invariant 38.
+PKGREL=${PKGREL:-29}
 
 # What the package needs from the OpenWrt feed. Declared once, used by every mkpkg call
 # in this file: two copies of this list is how r4 shipped without bash on one arch.
