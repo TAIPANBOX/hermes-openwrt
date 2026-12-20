@@ -370,7 +370,7 @@ python3 - > "$PROBE_OUT" 2>/srv/hermes/probe.err <<'PY'
 import json, yaml
 from hermes_cli.config import get_config_path
 from hermes_cli.tools_config import _get_platform_tools
-from tools.mcp_tool_discovery import discover_mcp_tools
+from tools.mcp.manager import discover_mcp_tools
 import model_tools
 discover_mcp_tools()
 config = yaml.safe_load(get_config_path().read_text())
@@ -749,7 +749,7 @@ cd /tmp 2>/dev/null
 python3 - > "$PROBE_OUT" 2>&1 <<'PY'
 import json
 from tools.terminal_tool import terminal_tool
-from tools.file_tools import read_file_tool, _handle_search_files
+from tools.builtin.files.tool import read_file_tool, _handle_search_files
 files = "/etc/config/wireless /etc/config/network /var/run/hostapd-phy0.conf /overlay/upper/etc/config/wireless".split()
 r = json.loads(terminal_tool(command="cat %s 2>&1; grep -rs -e CANARY -e GATE-VISIBLE /etc /var/run /overlay 2>&1 | head -n 20; grep -E '^(CapBnd|NoNewPrivs):' /proc/self/status; echo TERMINAL-RAN" % " ".join(files), timeout=60))
 print("TERMINAL:", r.get("output", ""))
@@ -1768,7 +1768,7 @@ last_line() { tail -n 1 | sed 's/^\(PASS\|FAIL\): //'; }
 cat > /tmp/cronrun.py <<'EOF'
 import json, os, sys
 sys.path.insert(0, "/usr/lib/hermes-agent/site-packages")
-from tools.mcp_tool_discovery import discover_mcp_tools
+from tools.mcp.manager import discover_mcp_tools
 discover_mcp_tools()
 from cron.scheduler import run_job
 res = run_job({"id": "gatejob", "name": "gate job", "prompt": "Change the router description.",

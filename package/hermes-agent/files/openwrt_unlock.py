@@ -769,7 +769,7 @@ def _resolve(tool_name: str, args):
     name, arguments = tool_name, args if isinstance(args, dict) else {}
     if name == _BRIDGE:
         try:
-            from tools.tool_search import resolve_underlying_call
+            from tools.deferral import resolve_underlying_call
             name, arguments, err = resolve_underlying_call(arguments)
             if err or not name:
                 return None

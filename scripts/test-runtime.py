@@ -194,7 +194,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_mcp_upstream_loader_receives_token(self):
         self.assertEqual(self.configure(mcp="http://127.0.0.1:8730/mcp").returncode, 0)
-        command = "from tools.mcp_tool_config import _load_mcp_config; " + \
+        command = "from tools.mcp.transport import _load_mcp_config; " + \
                   "c=_load_mcp_config(); assert c['openwrt']['headers']['Authorization']=='Bearer runtime-token'"
         result = subprocess.run(["python3", "-c", command], check=False, capture_output=True, text=True,
                                 env=dict(self.env, OPENWRT_MCP_TOKEN="runtime-token"))
@@ -1353,7 +1353,7 @@ procd_close_service
                 self.assertEqual(self.bridge(profile, mcp=url).returncode, 0)
                 self.assertEqual(self.config()["mcp_servers"]["openwrt"]["tools"], {"exclude": self.HIDDEN})
         code = ("import yaml; from hermes_cli.config import get_config_path; "
-                "from tools.mcp_tool_registration import _make_tool_filter; "
+                "from tools.mcp.handlers import _make_tool_filter; "
                 "entry = yaml.safe_load(get_config_path().read_text())['mcp_servers']['openwrt']; "
                 "keep = _make_tool_filter('openwrt', entry); "
                 "print(keep('ubus_call'), keep('uci_apply'), keep('mfa_unlock'), keep('mfa_lock'))")
@@ -1388,7 +1388,7 @@ procd_close_service
         # like exec, so the model does not reach for a tool it would only be refused.
         url = "http://127.0.0.1:8730/mcp"
         code = ("import yaml; from hermes_cli.config import get_config_path; "
-                "from tools.mcp_tool_registration import _make_tool_filter; "
+                "from tools.mcp.handlers import _make_tool_filter; "
                 "entry = yaml.safe_load(get_config_path().read_text())['mcp_servers']['openwrt']; "
                 "keep = _make_tool_filter('openwrt', entry); "
                 "print(keep('apk_add'), keep('uci_apply'), keep('exec'), keep('mfa_unlock'))")
@@ -1465,7 +1465,7 @@ procd_close_service
         # pointing diagnostics at the terminal, one ran the whole diagnosis in 3 model calls.
         url = "http://127.0.0.1:8730/mcp"
         code = ("import yaml; from hermes_cli.config import get_config_path; "
-                "from tools.mcp_tool_registration import _make_tool_filter; "
+                "from tools.mcp.handlers import _make_tool_filter; "
                 "entry = yaml.safe_load(get_config_path().read_text())['mcp_servers']['openwrt']; "
                 "keep = _make_tool_filter('openwrt', entry); "
                 "print(keep('exec'), keep('wg_new_client'), keep('uci_get'), keep('logread'))")
@@ -1491,7 +1491,7 @@ procd_close_service
         # that tells the agent the owner's answer, which upstream lets a plugin do only by consent.
         url = "http://127.0.0.1:8730/mcp"
         code = ("import yaml; from hermes_cli.config import get_config_path; "
-                "from tools.mcp_tool_registration import _make_tool_filter; "
+                "from tools.mcp.handlers import _make_tool_filter; "
                 "entry = yaml.safe_load(get_config_path().read_text())['mcp_servers']['openwrt']; "
                 "keep = _make_tool_filter('openwrt', entry); "
                 "print(keep('action_list'), keep('action_approve'), keep('action_reject'), keep('action_status'), "
@@ -2075,7 +2075,7 @@ print(json.dumps({"calls": calls, "sent": sent}))
         # 2026-10-08 models never searched: they never saw openwrt-mcp's tools and looped on
         # `uci` in the terminal. With tools.tool_search.enabled 'off' the agent called
         # mcp__openwrt__uci_apply. Upstream's own loader is what reads it here.
-        code = ("from tools.tool_search import load_config, should_activate; c = load_config(); "
+        code = ("from tools.deferral import load_config, should_activate; c = load_config(); "
                 "print(c.enabled, should_activate(c, 1000, 128000))")
 
         def upstream():
@@ -3339,7 +3339,7 @@ uci commit hermes
     def test_agent_terminal_is_not_handed_the_console_key(self):
         # In a chat the agent has a terminal; the key never reaches it (it is not in the gateway's environment
         # at all once the sitecustomize took it), and neither does upstream's own API_SERVER_KEY name.
-        probe = ("import json, os; from tools.environments.local import _sanitize_subprocess_env; "
+        probe = ("import json, os; from terminal_backends.local import _sanitize_subprocess_env; "
                  "print(json.dumps(sorted(_sanitize_subprocess_env(dict(os.environ)))))")
         result = subprocess.run(["python3", "-c", probe], env=dict(self.env, API_SERVER_KEY="d" * 64),
                                 check=False, capture_output=True, text=True)
@@ -3792,7 +3792,7 @@ procd_close_service
         code = (
             "from hermes_cli.config import load_config, get_compatible_custom_providers\n"
             "from hermes_cli.runtime_provider import resolve_runtime_provider\n"
-            "from hermes_cli.model_switch import list_picker_providers, switch_model\n"
+            "from hermes_cli.model_switch import switch_model\nfrom hermes_cli.model_switch_providers import list_picker_providers\n"
             "cfg = load_config()\n"
             "r = resolve_runtime_provider(requested='claude')\n"
             "assert r['base_url'] == 'https://api.anthropic.com/v1', r\n"
@@ -3948,7 +3948,7 @@ start_service; echo "start=$?"
         self.assertEqual(excluded, ["nous", "openai-api"])
         code = (
             "from hermes_cli.config import load_config, get_compatible_custom_providers\n"
-            "from hermes_cli.model_switch import list_picker_providers\n"
+            "from hermes_cli.model_switch_providers import list_picker_providers\n"
             "cfg = load_config()\n"
             "slugs = [p.get('slug') for p in list_picker_providers(current_provider='custom', "
             "current_base_url='http://127.0.0.1:9/v1', current_model='runtime-model', "

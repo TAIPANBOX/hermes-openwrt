@@ -41,7 +41,7 @@ agent.system_prompt says what the unlock needs and depends on HERMES_OPENWRT_FAC
 init passes hermes.security.factor): with none the agent is told a factor has to be set
 up first. The package-written mcp_servers.openwrt entry carries tools.exclude, so the
 model is never offered openwrt-mcp's unlock or lock tools in any profile (upstream's
-tools/mcp_tool_registration.py reads that key).
+tools/mcp/handlers.py reads that key).
 
 @claude 2026-10-08, 0.21.5-r10: exec and wg_new_client are excluded the same way, since the
 agent's client is never granted them and models that saw them reached for them; every profile
@@ -470,7 +470,7 @@ def main() -> int:
         return 2
     try:
         import yaml
-        from toolsets import TOOLSETS, validate_toolset
+        from tools.toolsets import TOOLSETS, validate_toolset
 
         # apk_add for the model only when the init wrote the package policy, in the owner profile,
         # with a factor and the MCP connection there; anything else keeps it hidden. A value the
