@@ -99,10 +99,16 @@ expect_red check_install_state_named "the service forgets the install-state fold
 fresh; chmod 0777 "$WORK/tree/usr/lib/hermes-agent/install-state"
 expect_red check_install_state_named "the install-state folder is writable by anyone"; n=$((n + 1))
 
+fresh; printf 'def f():\n    match x:\n        case 1 if:\n            pass\n' > "$WORK/tree/$SITE/tools/zz_teeth_syntax.py"
+expect_red check_code_compiles_and_imports "an upstream module that does not compile"; n=$((n + 1))
+
+fresh; rm -rf "$WORK/tree/$SITE/tools/mcp/handlers.py" "$WORK/tree/$SITE/tools/mcp/__pycache__"/handlers.*
+expect_red check_code_compiles_and_imports "a module our files import is gone"; n=$((n + 1))
+
 # The untouched tree passes: faults that fail a gate which fails anyway prove nothing.
 fresh
 run_gate || { cat "$WORK/out"; echo "teeth-upstream: the untouched tree fails the gate" >&2; exit 1; }
-grep -q '^gate-upstream: all 8 checks passed' "$WORK/out" || { cat "$WORK/out"; exit 1; }
+grep -q '^gate-upstream: all 9 checks passed' "$WORK/out" || { cat "$WORK/out"; exit 1; }
 echo "teeth ok: the untouched tree passes"
 
 # And a missing subject is "measured nothing", never a pass.
@@ -112,4 +118,4 @@ fi
 grep -q 'measured nothing' "$WORK/out" || { cat "$WORK/out"; exit 1; }
 echo "teeth ok: a missing tree is measured nothing"
 
-echo "teeth-upstream: $n faults on 8 checks"
+echo "teeth-upstream: $n faults on 9 checks"
