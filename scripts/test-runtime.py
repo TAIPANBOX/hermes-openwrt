@@ -632,8 +632,7 @@ class RuntimeTests(unittest.TestCase):
                    HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost")
         result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
                                 check=False, capture_output=True, text=True, timeout=90)
-        self.assertEqual(result.returncode, 0, result.stderr + self.upstream_logs()
-                         + "\n--- the environment's names: " + " ".join(sorted(gateway)))
+        self.assertEqual(result.returncode, 0, result.stderr + self.upstream_logs())
         self.assertIn("HERMES_RUNTIME_OK", result.stdout)
         # Every call reaches the endpoint UCI names, with its model and key. Exactly one is
         # the agent's turn, with tools; from 0.21 upstream also names the session with one
@@ -1302,6 +1301,34 @@ procd_close_service
         refused = self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="max")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("reasoning", refused.stderr)
+
+    def test_a_provider_sections_model_that_refuses_reasoning_is_never_asked_for_it(self):
+        # auto covers each provider section's own model too, not only the main one (#36).
+        raw = "second|Second|http://127.0.0.1:9/v1|/etc/hermes-agent/second.key|gpt-4o-mini"
+        done = self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="auto", HERMES_OPENWRT_PROVIDERS=raw)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        overrides = self.config().get("model_overrides", {})
+        self.assertIs(overrides["second"]["gpt-4o-mini"]["supports_reasoning"], False, overrides)
+        self.assertNotIn("some-model", overrides.get("uci", {}))
+        self.assertEqual(self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="high",
+                                          HERMES_OPENWRT_PROVIDERS=raw).returncode, 0)
+        self.assertNotIn("model_overrides", self.config())
+
+    def test_the_gateway_api_listens_on_the_port_uci_names(self):
+        # From 1.0 `hermes chat`, `hermes -z` and a scheduled job run from a shell reach the gateway
+        # over its loopback API; the port comes from UCI so the agent's network limits can open it.
+        done = self.bridge_with(HERMES_OPENWRT_GATEWAY_PORT="8799")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.config()["gateway"]["api_port"], 8799)
+        for bad in ("80", "65536", "x", "", "８７９９"):
+            with self.subTest(bad=bad):
+                before = (self.home / "config.yaml").read_text()
+                refused = self.bridge_with(HERMES_OPENWRT_GATEWAY_PORT=bad)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("gateway_api_port", refused.stderr)
+                self.assertEqual((self.home / "config.yaml").read_text(), before)
+        parsed, _raw = self._service_instance_json()
+        self.assertEqual(parsed["instances"]["instance1"]["env"].get("HERMES_OPENWRT_GATEWAY_PORT"), "8762")
 
 
     def test_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote(self):
@@ -4773,6 +4800,9 @@ esac
         # reads the key the start wrote, the gateway takes it as the client hermes and passes the call
         # on. The router's MCP connection is not what this is about and is left out of the run.
         self.serve_llm_gateway()
+        # The wrapper loads the agent's network limits (limited is the init's default); they stay for
+        # the one-shot below, which reaches its gateway on the port UCI names, and go afterwards.
+        self.addCleanup(subprocess.run, ["python3", "-I", "-B", "/usr/libexec/hermes-net", "remove"], capture_output=True, check=False)
         wrapped = self.wrapper_as_procd(instance, HERMES_OPENWRT_MCP_URL="")
         self.assertEqual(wrapped.returncode, 0, wrapped.stderr)
         gateway = gateway_json(wrapped.stdout)

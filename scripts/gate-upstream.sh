@@ -283,6 +283,28 @@ rm -rf /tmp/hermes-install-state-0 && mkdir -p /tmp/gate-planted && ln -s /tmp/g
 [ ! -L /tmp/hermes-install-state-0 ] && [ -d /tmp/hermes-install-state-0 ] && [ -d /tmp/gate-planted ] \
 	|| fail "[8/9] check_install_state_named" "a link planted as root's install-state folder was not replaced by a folder"
 rm -rf /tmp/gate-planted; rm -rf /tmp/hermes-set-aside.*
+# Any other user cannot move an entry aside, so a link where its folder belongs refuses its start;
+# root, making the agent's folder before a drop, moves the link aside and makes a real one.
+huid=$(id -u hermes)
+rm -rf "/tmp/hermes-install-state-$huid" && mkdir -p /tmp/gate-planted && ln -s /tmp/gate-planted "/tmp/hermes-install-state-$huid"
+if /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes /bin/sh -c '. /usr/lib/hermes-agent/hermes-env' >/dev/null 2>&1; then
+	fail "[8/9] check_install_state_named" "a link planted as the agent's folder did not refuse the agent's own start"
+fi
+made=$(sh -c '. /usr/lib/hermes-agent/hermes-env; hermes_install_state_for hermes' 2>/dev/null) \
+	&& [ "$made" = "/tmp/hermes-install-state-$huid" ] && [ ! -L "$made" ] \
+	&& [ -n "$(find "$made" -maxdepth 0 -type d -user hermes -perm 0700)" ] && [ -d /tmp/gate-planted ] \
+	|| fail "[8/9] check_install_state_named" "root did not replace a link planted as the agent's folder with the agent's own"
+rm -rf /tmp/gate-planted; rm -rf /tmp/hermes-set-aside.*
+# Python's per-user site (HOME is the agent's data directory) is never read: a usercustomize.py
+# left there would run before upstream's code and the unlock plugin at the next start.
+uh=$(mktemp -d)
+pyv=$(python3 -c 'import sys; print("python%d.%d" % sys.version_info[:2])')
+mkdir -p "$uh/.local/lib/$pyv/site-packages"
+echo 'open("/tmp/gate-usersite-ran", "w").close()' > "$uh/.local/lib/$pyv/site-packages/usercustomize.py"
+rm -f /tmp/gate-usersite-ran
+HOME="$uh" /usr/bin/hermes --version >/dev/null 2>&1 || true
+[ ! -e /tmp/gate-usersite-ran ] || { rm -rf "$uh" /tmp/gate-usersite-ran; fail "[8/9] check_install_state_named" "a usercustomize.py in the user's site directory ran at start"; }
+rm -rf "$uh"
 echo "      $out"
 echo "PASS [8/9] check_install_state_named"
 

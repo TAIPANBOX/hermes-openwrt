@@ -111,8 +111,11 @@ def main() -> int:
                 tb = tb.tb_next
             if tb is not None:
                 message += f" at {tb.tb_frame.f_code.co_filename.rsplit('site-packages/', 1)[-1]}:{tb.tb_lineno}"
-            if isinstance(exc, OSError) and exc.filename:
-                message += f", {exc.filename}"
+            # Only a file error's path (an HTTP error's "filename" is its URL, which may carry a
+            # key), as repr so a newline in a name cannot forge a log line, and cut short.
+            if isinstance(exc, (FileNotFoundError, PermissionError, IsADirectoryError, NotADirectoryError)) \
+                    and isinstance(exc.filename, str) and exc.filename:
+                message += ", " + repr(exc.filename)[:160]
         sys.stderr.write(f"hermes-runtime: startup refused ({message}); operator configuration preserved\n")
         return 1
     return 0

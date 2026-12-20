@@ -133,6 +133,12 @@ export CUSTOM_BASE_URL="$OPENAI_BASE_URL"
 # the init's own default applies here too, not only at its first start.
 # Both helpers run as the user the agent runs as (see the top): they read and write the
 # agent's own files, and a file written here as root would be one the agent cannot update.
+# They name the agent's own install-state folder too, as /usr/bin/hermes does (see hermes-env), so
+# what they import never reads one the agent could have written.
+. /usr/lib/hermes-agent/hermes-env
+HERMES_INSTALL_STATE_DIR=$(hermes_install_state_for "$run_user") || {
+	echo "hermes-gateway: cannot make the agent's install-state folder" >&2; exit 1; }
+export HERMES_INSTALL_STATE_DIR
 HERMES_OPENWRT_PROVIDERS="${providers_ready#;}" PYTHONPATH=/usr/lib/hermes-agent/site-packages PYTHONDONTWRITEBYTECODE=1 \
 	$DROP "$run_user" /usr/bin/python3 /usr/libexec/hermes-set-toolsets "$HERMES_HOME" "$HERMES_OPENWRT_TOOLSETS" "$mcp_effective" "$OPENAI_BASE_URL" "$HERMES_MODEL" "$profile"
 
@@ -160,7 +166,7 @@ if [ "$profile" = owner ] && [ "${HERMES_OPENWRT_API:-off}" = on ]; then
 else
 	export HERMES_OPENWRT_API=off
 fi
-unset key token owner value api_key HERMES_API_KEY_FILE HERMES_TELEGRAM_TOKEN_FILE HERMES_MCP_TOKEN_FILE HERMES_MCP_OWNER_TOKEN_FILE HERMES_OPENWRT_TOOLSETS HERMES_OPENWRT_MCP_URL HERMES_OPENWRT_PROFILE HERMES_OPENWRT_MAX_TURNS HERMES_OPENWRT_REQUEST_TIMEOUT HERMES_OPENWRT_REASONING HERMES_OPENWRT_PROVIDERS HERMES_OPENWRT_PACKAGES HERMES_OPENWRT_NETWORK providers_ready entry p_name p_label p_url p_key_file p_model
+unset key token owner value api_key HERMES_API_KEY_FILE HERMES_TELEGRAM_TOKEN_FILE HERMES_MCP_TOKEN_FILE HERMES_MCP_OWNER_TOKEN_FILE HERMES_OPENWRT_TOOLSETS HERMES_OPENWRT_MCP_URL HERMES_OPENWRT_PROFILE HERMES_OPENWRT_MAX_TURNS HERMES_OPENWRT_REQUEST_TIMEOUT HERMES_OPENWRT_REASONING HERMES_OPENWRT_GATEWAY_PORT HERMES_OPENWRT_PROVIDERS HERMES_OPENWRT_PACKAGES HERMES_OPENWRT_NETWORK providers_ready entry p_name p_label p_url p_key_file p_model
 # The root profile asks for root, so the launcher must not second-guess it from who owns
 # the data directory (see /usr/bin/hermes).
 [ "$run_user" != root ] || export HERMES_OPENWRT_AS_ROOT=1

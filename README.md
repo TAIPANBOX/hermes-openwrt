@@ -252,6 +252,29 @@ and the answer goes back to netryx, never to Telegram. The contract:
 [docs/netryx-ask.md](docs/netryx-ask.md); why it is safe:
 [docs/security.md](docs/security.md#questions-from-netryx-the-routers-console).
 
+## Upgrading from 0.21.5
+
+Version 1.0.8-r1 moves the agent to Hermes 1.0.8. The data directory carries over: the bridge
+keeps the model entry, the turn limit and your system prompt, and Hermes's own migration takes
+the rest to its new schema. Three new options in `/etc/config/hermes` apply with their defaults
+on an upgraded router, which keeps its old config file:
+
+- `request_timeout` (default `120` seconds, 5 to 600): one model request's limit. A model
+  endpoint that never answers now ends the turn and a scheduled job reports it failed, instead
+  of hanging for an hour. A model on your LAN that takes longer than this before its first word
+  (a large prompt on a CPU) used to get up to 1800 seconds: raise it with
+  `uci set hermes.main.request_timeout=600 && uci commit hermes && service hermes-agent restart`.
+- `cron_timeout` (default `600` seconds, `0` lifts it): a scheduled job that does nothing that
+  long is stopped.
+- `reasoning` (`auto`, `off`, `low`, `medium`, `high`; default `auto`): `auto` never asks the
+  gpt-4o, gpt-4.1 and gpt-3.5 families to reason, for the main model and each provider
+  section's model. A model that refuses some other way, or one picked with `/model` in a chat,
+  needs `off`; `off` and `auto` also take back a `supports_reasoning: false` written by hand.
+- `gateway_api_port` (default `8762`): from 1.0, `hermes chat` and `hermes -z` from a shell
+  reach the running gateway on this loopback port, and the agent's network limits open it.
+  With the service stopped, such a command starts its own gateway for itself, which ends after
+  ten idle minutes.
+
 ## Where it installs
 
 ![Where Hermes goes: internal flash by default, its data on a USB stick with hermes-usb, or every package on the stick with extroot when the flash is too small](docs/usb-choice.svg)

@@ -81,7 +81,7 @@ Feature: The package carries a pinned upstream Hermes, without two heavy parts
     Given the package installed on OpenWrt, and an agent that may write anywhere in its data directory
     When the launcher starts Hermes, for the gateway or from a shell
     Then it names an install-state folder outside the data directory that is the running user's own, mode 0700, and a link planted in its place is replaced by such a folder (for root) or refuses the start (for anyone else)
-    And upstream's start reads no environment from the data directory, so the agent cannot put its own code ahead of the router's, the owner's PIN check included
+    And upstream's start reads no environment from the data directory, and Python's per-user site there is never read, so the agent cannot put its own code ahead of the router's, the owner's PIN check included
     # -> check_install_state_named
 
   Scenario: upstream's code runs on the router's Python, and every module the package uses is there

@@ -37,14 +37,24 @@ hermes_install_state_for() {
 	if [ -L "$_hs_dir" ] || { [ -e "$_hs_dir" ] \
 			&& [ -z "$(find "$_hs_dir" -maxdepth 0 -type d -user "$_hs_id" -perm 0700 2>/dev/null)" ]; }; then
 		_hs_aside=$(mktemp -d /tmp/hermes-set-aside.XXXXXX) && mv -f "$_hs_dir" "$_hs_aside/" || return 1
+		echo "hermes: something else was at $_hs_dir; moved it aside into $_hs_aside" >&2
 	fi
 	[ -e "$_hs_dir" ] || [ -L "$_hs_dir" ] || { mkdir -m 0700 "$_hs_dir" && chown "$1" "$_hs_dir"; } || return 1
 	# Checked again after the create: an entry planted between the move and here refuses, never is used.
 	[ ! -L "$_hs_dir" ] && [ -n "$(find "$_hs_dir" -maxdepth 0 -type d -user "$_hs_id" -perm 0700 2>/dev/null)" ] || return 1
 	echo "$_hs_dir"
 }
+# Python's per-user site directory is $HOME/.local/..., and HOME is the agent's data directory:
+# a usercustomize.py or .pth the agent left there would run first at the next start, before
+# upstream's code and the unlock plugin. Never read (the launcher also passes -s).
+export PYTHONNOUSERSITE=1
 _hs_uid=$(id -u)
 if [ "$_hs_uid" = 0 ]; then
+	# Root moves entries aside only in a /tmp nobody else can rename them in.
+	if [ -L /tmp ] || [ -z "$(find /tmp -maxdepth 0 -type d -user 0 2>/dev/null)" ] \
+		|| { [ -n "$(find /tmp -maxdepth 0 -perm -0002 2>/dev/null)" ] && [ -z "$(find /tmp -maxdepth 0 -perm -1000 2>/dev/null)" ]; }; then
+		echo "hermes: /tmp is not root's own, or others can write it without the sticky bit; refusing to start" >&2; exit 1
+	fi
 	HERMES_INSTALL_STATE_DIR=$(hermes_install_state_for root) || {
 		echo "hermes: cannot make root's install-state folder in /tmp; refusing to start" >&2; exit 1; }
 	export HERMES_INSTALL_STATE_DIR

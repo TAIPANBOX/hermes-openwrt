@@ -13,7 +13,7 @@ Why a wheel is built here at all
 Upstream stopped publishing to PyPI after 0.19.0, and from 0.21 its setup.py refuses to
 build a wheel or sdist unless HERMES_NIX_BUILD=1, the flag its own Nix derivation sets.
 That derivation is the packaging upstream supports: a wheel of the Python packages, with
-skills, locales and the MCP catalogue shipped beside it and found through HERMES_BUNDLED_*
+skills and locales (and, until 1.0, the MCP catalogue) shipped beside it and found through HERMES_BUNDLED_*
 variables. build.sh reproduces that layout; this file produces the wheel the same way.
 
 Why the versions come from uv.lock

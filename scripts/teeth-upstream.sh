@@ -2,21 +2,9 @@
 # teeth-upstream.sh -- every gate-upstream check fails on its own fault, and only then.
 #
 # Each fault is planted in a fresh copy of the assembled tree and stands for a real way
-# the package could go wrong:
-#
-#   1 the recorded commit is not the pinned one        a build from another commit
-#   1 the record does not name the library fixes       a build that ignored them
-#   2 the agent's metadata says 0.21.4                 a stale or mixed tree
-#   3 one library is not at its uv.lock version        resolution floated past the lock
-#   3 a fixed library is back at its locked version    the fix did not reach the tree
-#   3 hermes-agent still pins the locked version       the pin was not moved with the fix
-#   4 nemo-relay is back in the package                the exclusion stopped working
-#   5 the Relay fallback raises instead                upstream dropped its no-op host
-#   6 the env fragment forgets the locales             raw i18n keys on the router
-#   7 the Telegram plugin manifest is missing          a wheel built without package data
-#
-# Then the untouched copy must pass all seven, and a missing tree must be reported as
-# "measured nothing", not as a pass.
+# the package could go wrong; the list, with the check each one must fail, is in
+# docs/checks.md. Then the untouched copy must pass every check, and a missing tree must be
+# reported as "measured nothing", not as a pass.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -39,7 +27,7 @@ expect_red() {
 	if run_gate; then
 		cat "$WORK/out"; echo "teeth-upstream: $2 did not make the gate fail" >&2; exit 1
 	fi
-	if ! grep -q "^FAIL \[[0-9]/7\] $1" "$WORK/out"; then
+	if ! grep -q "^FAIL \[[0-9]*/[0-9]*\] $1" "$WORK/out"; then
 		cat "$WORK/out"; echo "teeth-upstream: $2 failed the gate, but not on $1" >&2; exit 1
 	fi
 	echo "teeth ok: $2 -> $1"
@@ -108,6 +96,17 @@ expect_red check_code_compiles_and_imports "an upstream module that does not com
 
 fresh; rm -rf "$WORK/tree/$SITE/tools/mcp/handlers.py" "$WORK/tree/$SITE/tools/mcp/__pycache__"/handlers.*
 expect_red check_code_compiles_and_imports "a module our files import is gone"; n=$((n + 1))
+
+fresh; grep -q '^export PYTHONNOUSERSITE=1' "$WORK/tree/usr/lib/hermes-agent/hermes-env" && grep -q 'python3 -s ' "$WORK/tree/usr/bin/hermes" || {
+	echo "teeth-upstream: the user site is no longer turned off where expected; retarget the fault" >&2; exit 1; }
+sed -i.bak '/^export PYTHONNOUSERSITE=1/d' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
+sed -i.bak 's/python3 -s /python3 /g' "$WORK/tree/usr/bin/hermes"
+expect_red check_install_state_named "the start reads Python's per-user site"; n=$((n + 1))
+
+fresh; grep -q "is not this user's own folder" "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
+	echo "teeth-upstream: hermes-env no longer refuses another user's start; retarget the fault" >&2; exit 1; }
+sed -i.bak "/is not this user's own folder/{n;s/exit 1/:/;}" "$WORK/tree/usr/lib/hermes-agent/hermes-env"
+expect_red check_install_state_named "another user's start takes a planted link"; n=$((n + 1))
 
 # The untouched tree passes: faults that fail a gate which fails anyway prove nothing.
 fresh

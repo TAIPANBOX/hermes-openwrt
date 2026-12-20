@@ -209,7 +209,7 @@ cat > "$OUT/usr/bin/hermes" <<'LAUNCHER'
 # it is not on the system python path, so nothing else on the router can be broken by
 # what Hermes depends on, and Hermes cannot be broken by what the router installs.
 SITE=/usr/lib/hermes-agent/site-packages
-# Where upstream's skills, locales and MCP catalogue live; see the file itself.
+# Where upstream's skills and locales live, and the install-state folder; see the file itself.
 . /usr/lib/hermes-agent/hermes-env
 # Hermes's data on a USB stick (hermes-usb): a command pointed at the data directory from a root
 # shell, as the README's `HERMES_HOME=/srv/hermes hermes cron create ...` is, refuses rather than
@@ -240,7 +240,7 @@ if [ "$(id -u)" = 0 ] && [ -z "${HERMES_OPENWRT_AS_ROOT:-}" ]; then
 		# The agent's own install-state folder, not root's (see hermes-env).
 		HERMES_INSTALL_STATE_DIR=$(hermes_install_state_for hermes) || { echo "hermes: cannot make the agent's install-state folder" >&2; exit 1; }
 		PYTHONPATH="$SITE${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 HERMES_INSTALL_STATE_DIR="$HERMES_INSTALL_STATE_DIR" \
-		exec /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes /usr/bin/python3 /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
+		exec /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes /usr/bin/python3 -s /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
 	fi
 fi
 # Bytecode is shipped with the package, so writing more of it at runtime can only put
@@ -250,7 +250,7 @@ fi
 # a stack its tool turns fit in before any of upstream's code runs: musl's default of 128 KiB is not
 # enough, and a turn with a tool died with SIGSEGV on it (r25). See the file itself.
 PYTHONPATH="$SITE${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 \
-exec /usr/bin/python3 /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
+exec /usr/bin/python3 -s /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
 LAUNCHER
 chmod 0755 "$OUT/usr/bin/hermes"
 

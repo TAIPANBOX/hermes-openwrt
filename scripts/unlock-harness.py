@@ -993,7 +993,8 @@ def check_scheduled_job_cannot_change():
             logs += " [%s] %s" % (log.name, log.read_text(errors="replace")[-400:].replace("\n", " / "))
         need(False, "the job was not refused by the plugin; its tool results: " + " | ".join(t[:240] for t in inner[-2:])
              + "; the job's requests: %d, roles %s, last %s; its output: %s;%s" % (
-                 len(job), shape, str(last.get("content", ""))[:300], (r.stdout + r.stderr)[-300:], logs[-1200:]))
+                 len(job), shape, str(last.get("content", ""))[:300], (r.stdout + r.stderr)[-300:], logs[-1200:]
+             ).replace("\n", " / "))
     need(not locked(), "the window closed during the scheduled job, so the refusal was not the window's")
     return "with the window open the same uci_apply changed the router from the owner's chat and was refused for a scheduled job, which was told why"
 

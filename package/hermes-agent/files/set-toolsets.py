@@ -825,7 +825,7 @@ def main() -> int:
         # no waiting for the network, no recovery ladder, and one request at most this long.
         timeout = os.environ.get("HERMES_OPENWRT_REQUEST_TIMEOUT")
         if timeout is not None:
-            if not timeout.isdigit() or not 5 <= int(timeout) <= 600:
+            if not re.fullmatch(r"[0-9]+", timeout) or not 5 <= int(timeout) <= 600:
                 raise ValueError("request_timeout must be a whole number of seconds from 5 to 600")
             agent_cfg = config.get("agent")
             if agent_cfg is None:
@@ -839,6 +839,21 @@ def main() -> int:
                 providers[MAIN_PROVIDER] = dict(providers[MAIN_PROVIDER],
                                                 request_timeout_seconds=int(timeout),
                                                 stale_timeout_seconds=int(timeout))
+
+        # The gateway's own API on the loopback port UCI names (hermes.main.gateway_api_port): from
+        # 1.0 `hermes chat`, `hermes -z` and a scheduled job run from a shell reach the gateway there,
+        # and the agent's network limits open that port alone to it (hermes-net). Upstream otherwise
+        # takes any free port, which no rule can name.
+        api_port = os.environ.get("HERMES_OPENWRT_GATEWAY_PORT")
+        if api_port is not None:
+            if not re.fullmatch(r"[0-9]+", api_port) or not 1024 <= int(api_port) <= 65535:
+                raise ValueError("gateway_api_port must be a port number from 1024 to 65535")
+            gateway_cfg = config.get("gateway")
+            if gateway_cfg is None:
+                gateway_cfg = config["gateway"] = {}
+            if not isinstance(gateway_cfg, dict):
+                raise ValueError("gateway must be a mapping")
+            gateway_cfg["api_port"] = int(api_port)
 
         # Reasoning (#36). Upstream's OpenAI-compatible profile asks every model for medium
         # reasoning unless its capabilities say the model has none, and a model the local catalog
@@ -860,28 +875,42 @@ def main() -> int:
                 overrides = {}
             if not isinstance(overrides, dict):
                 raise ValueError("model_overrides must be a mapping")
-            refuses = reasoning == "off" or (
-                reasoning == "auto" and isinstance(model_name, str)
-                and NO_REASONING.match(model_name.rsplit("/", 1)[-1]) is not None)
+            def refuses(model):
+                return reasoning == "off" or (
+                    reasoning == "auto" and NO_REASONING.match(model.rsplit("/", 1)[-1]) is not None)
+
             if reasoning in ("low", "medium", "high"):
                 agent_cfg["reasoning_effort"] = reasoning
             elif agent_cfg.get("reasoning_effort") in ("low", "medium", "high"):
                 agent_cfg.pop("reasoning_effort")
-            for provider in (MAIN_PROVIDER, "custom"):
+            # The main model under both names upstream may resolve it by, and each provider section's
+            # own model (a gpt-4o behind a second provider refuses the same way).
+            targets = []
+            if isinstance(model_name, str) and model_name:
+                targets += [(MAIN_PROVIDER, model_name), ("custom", model_name)]
+            providers = config.get("providers")
+            if isinstance(providers, dict):
+                for pid, pentry in sorted(providers.items()):
+                    if pid != MAIN_PROVIDER and isinstance(pentry, dict) \
+                            and isinstance(pentry.get("default_model"), str) and pentry["default_model"]:
+                        targets.append((pid, pentry["default_model"]))
+            for provider in sorted({pid for pid, _ in targets} | {MAIN_PROVIDER, "custom"}):
                 entry = overrides.get(provider)
                 if entry is not None and not isinstance(entry, dict):
                     raise ValueError(f"model_overrides.{provider} must be a mapping")
                 entry = dict(entry or {})
-                if isinstance(model_name, str) and model_name:
-                    current = entry.get(model_name)
-                    if refuses:
-                        entry[model_name] = dict(current or {}, supports_reasoning=False)
+                for pid, model in targets:
+                    if pid != provider:
+                        continue
+                    current = entry.get(model)
+                    if refuses(model):
+                        entry[model] = dict(current or {}, supports_reasoning=False)
                     elif isinstance(current, dict) and current.get("supports_reasoning") is False:
                         rest = {k: v for k, v in current.items() if k != "supports_reasoning"}
                         if rest:
-                            entry[model_name] = rest
+                            entry[model] = rest
                         else:
-                            entry.pop(model_name)
+                            entry.pop(model)
                 if entry:
                     overrides[provider] = entry
                 else:

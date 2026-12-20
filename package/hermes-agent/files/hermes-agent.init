@@ -552,7 +552,7 @@ llm_gateway_endpoint() {
 
 start_service() {
 	local enabled data_dir base_url model key_file mem_max respawn llm_gateway
-	local mcp_url mcp_token_file key profile profile_set run_user max_turns request_timeout reasoning cron_timeout
+	local mcp_url mcp_token_file key profile profile_set run_user max_turns request_timeout reasoning cron_timeout gateway_api_port
 	local sec_factor sec_window sec_max sec_lockout sec_packages sec_approver approvals pkg_grant v
 	local agent_network
 	local api_on api_port api_key_file api_hourly api_budget
@@ -589,6 +589,13 @@ start_service() {
 	# Upstream's limit on a scheduled job that has gone quiet, in seconds (0 lifts it).
 	config_get cron_timeout   main cron_timeout '600'
 	case "$cron_timeout" in ''|*[!0-9]*) echo "hermes-agent: cron_timeout must be a whole number of seconds" >&2; return 1 ;; esac
+	# The loopback port the gateway's own API listens on: from 1.0 `hermes chat`, `hermes -z` and a
+	# scheduled job run from a shell reach the gateway there, and the agent's network limits let the
+	# agent's user connect to this port alone (hermes-net). The bridge writes it into config.yaml.
+	config_get gateway_api_port main gateway_api_port '8762'
+	case "$gateway_api_port" in ''|*[!0-9]*) echo "hermes-agent: gateway_api_port must be a port number" >&2; return 1 ;; esac
+	[ "$gateway_api_port" -ge 1024 ] && [ "$gateway_api_port" -le 65535 ] || {
+		echo "hermes-agent: gateway_api_port must be from 1024 to 65535" >&2; return 1; }
 	config_get_bool llm_gateway main llm_gateway 0
 	# The protocol of base_url, when its host does not say it: upstream's own setting, handed on
 	# (set-toolsets.py uci_api_mode refuses a mode upstream does not take or the host overrides).
@@ -911,6 +918,7 @@ start_service() {
 		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
 		HERMES_OPENWRT_REQUEST_TIMEOUT="$request_timeout" \
 		HERMES_OPENWRT_REASONING="$reasoning" \
+		HERMES_OPENWRT_GATEWAY_PORT="$gateway_api_port" \
 		HERMES_OPENWRT_FACTOR="$sec_factor" \
 		HERMES_OPENWRT_PACKAGES="$pkg_grant" \
 		HERMES_OPENWRT_APPROVALS="$approvals" \
@@ -954,6 +962,7 @@ start_service() {
 		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
 		HERMES_OPENWRT_REQUEST_TIMEOUT="$request_timeout" \
 		HERMES_OPENWRT_REASONING="$reasoning" \
+		HERMES_OPENWRT_GATEWAY_PORT="$gateway_api_port" \
 		HERMES_CRON_TIMEOUT="$cron_timeout" \
 		HERMES_API_TIMEOUT="$request_timeout" \
 		HERMES_STREAM_READ_TIMEOUT="$request_timeout" \
