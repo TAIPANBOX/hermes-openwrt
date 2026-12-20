@@ -62,7 +62,7 @@ echo "-- gate-upstream: $TREE on $IMAGE ($PLATFORM), pin $HERMES_VERSION $HERMES
 # Host side: the recorded provenance must equal the pin, field by field.
 REC="$TREE/usr/lib/hermes-agent/upstream"
 [ -f "$REC" ] || { echo "FAIL [1/7] check_upstream_pinned: the package records no upstream at $REC"; exit 1; }
-for kv in "version=$HERMES_VERSION" "tag=$HERMES_TAG" "commit=$HERMES_COMMIT" \
+for kv in "version=$HERMES_VERSION" "wheel_version=$HERMES_WHEEL_VERSION" "tag=$HERMES_TAG" "commit=$HERMES_COMMIT" \
           "archive_sha256=$HERMES_TARBALL_SHA256" "excluded=$HERMES_EXCLUDE" \
           "library_fixes=$HERMES_LIBRARY_FIXES"; do
 	grep -qxF "$kv" "$REC" || {
@@ -74,7 +74,8 @@ echo "PASS [1/7] check_upstream_pinned"
 # container exits 0 having checked nothing.
 docker run -v "$ROOT/scripts/apk-retry.sh:/apk-retry.sh:ro" ${APK_CACHE:+-v "$APK_CACHE:/apk-cache"} --rm -i --platform "$PLATFORM" \
 	-v "$TREE:/tree:ro" -v "$ARCHIVE:/archive.tar.gz:ro" \
-	-e HERMES_VERSION="$HERMES_VERSION" -e HERMES_EXCLUDE="$HERMES_EXCLUDE" \
+	-e HERMES_VERSION="$HERMES_VERSION" -e HERMES_WHEEL_VERSION="$HERMES_WHEEL_VERSION" \
+	-e HERMES_COMMIT="$HERMES_COMMIT" -e HERMES_EXCLUDE="$HERMES_EXCLUDE" \
 	-e HERMES_LIBRARY_FIXES="$HERMES_LIBRARY_FIXES" \
 	"$IMAGE" /bin/sh -s <<'CONTAINER'
 . /apk-retry.sh  # apk retries a download the feed cut off; see the file
@@ -94,7 +95,9 @@ hpy() { ( . /usr/lib/hermes-agent/hermes-env; PYTHONPATH=$SITE PYTHONDONTWRITEBY
 # ---- 2. the version is the pinned one ----
 out=$(/usr/bin/hermes --version 2>&1) || { echo "$out"; fail "[2/7] check_version_is_upstream" "hermes --version exited non-zero"; }
 echo "$out" | grep -q "v$HERMES_VERSION" || { echo "$out"; fail "[2/7] check_version_is_upstream" "hermes --version does not report v$HERMES_VERSION"; }
-ls -d "$SITE/hermes_agent-$HERMES_VERSION.dist-info" >/dev/null 2>&1 || fail "[2/7] check_version_is_upstream" "no hermes_agent-$HERMES_VERSION.dist-info"
+ls -d "$SITE/hermes_agent-$HERMES_WHEEL_VERSION.dist-info" >/dev/null 2>&1 || fail "[2/7] check_version_is_upstream" "no hermes_agent-$HERMES_WHEEL_VERSION.dist-info"
+# Since 1.0 the version comes from the install stamp, and the stamp must name the pinned commit.
+grep -q "\"commit\": \"$HERMES_COMMIT\"" "$SITE/install-stamp.json" 2>/dev/null || fail "[2/7] check_version_is_upstream" "install-stamp.json does not name $HERMES_COMMIT"
 [ "$(ls -d "$SITE"/hermes_agent-*.dist-info | wc -l)" -eq 1 ] || fail "[2/7] check_version_is_upstream" "more than one hermes_agent dist-info"
 echo "PASS [2/7] check_version_is_upstream"
 
@@ -204,13 +207,13 @@ assert isinstance(h, NoopRelayRuntime), type(h)' 2>&1) || { echo "$out" | tail -
 echo "$out" | tail -1 | grep -qx NoopRelayRuntime || { echo "$out"; fail "[5/7] check_relay_falls_back" "unexpected host"; }
 echo "PASS [5/7] check_relay_falls_back"
 
-# ---- 6. skills, optional skills, locales, MCP catalogue ----
+# ---- 6. skills, optional skills, locales ----
 out=$(hpy 'from pathlib import Path
-from hermes_constants import get_bundled_skills_dir, get_optional_skills_dir, get_optional_mcps_dir
+from hermes_constants import get_bundled_skills_dir, get_optional_skills_dir
 from agent import i18n
 share = Path("/usr/share/hermes-agent")
 for name, path in (("skills", get_bundled_skills_dir()), ("optional-skills", get_optional_skills_dir()),
-                   ("optional-mcps", get_optional_mcps_dir()), ("locales", i18n._locales_dir())):
+                   ("locales", i18n._locales_dir())):
     assert Path(path) == share / name, f"{name} resolves to {path}, not {share / name}"
     assert any(Path(path).iterdir()), f"{name} at {path} is empty"
     print(name, path)

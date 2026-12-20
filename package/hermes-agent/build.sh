@@ -46,7 +46,7 @@ UPSTREAM_SRC=${UPSTREAM_SRC:-/upstream-src}
 . "$UPSTREAM_SRC/upstream.env"
 # The verified archive of that commit, fetched on the host by package/upstream/fetch.sh.
 UPSTREAM_ARCHIVE=${UPSTREAM_ARCHIVE:?build.sh: UPSTREAM_ARCHIVE (the verified upstream archive) is required}
-export HERMES_VERSION HERMES_EXCLUDE HERMES_LIBRARY_FIXES
+export HERMES_VERSION HERMES_WHEEL_VERSION HERMES_EXCLUDE HERMES_LIBRARY_FIXES
 
 # Refuse to produce a package against the wrong libc. Silent success here would mean a
 # tree that only fails on the router, at import time, in front of a user.
@@ -106,16 +106,26 @@ python3 -m pip install \
 # Node builds for the dashboard and the terminal UI, neither of which a router runs.
 SHARE="$OUT/usr/share/hermes-agent"
 mkdir -p "$SHARE"
-for d in skills optional-skills locales optional-mcps; do
+for d in skills optional-skills locales; do
 	[ -d "$UP/src/$d" ] || { echo "build.sh: upstream archive has no $d/" >&2; exit 1; }
 	cp -R "$UP/src/$d" "$SHARE/$d"
 done
 find "$SHARE" -type d \( -name __pycache__ -o -name index-cache \) -exec rm -rf {} + 2>/dev/null || true
 cp "$SRC/files/hermes-env" "$OUT/usr/lib/hermes-agent/hermes-env" && chmod 0644 "$OUT/usr/lib/hermes-agent/hermes-env"
 
+# The install stamp upstream reads its own version from since 1.0 (pm/paths.py
+# install_stamp_path: beside pm/, so in site-packages). Without it `hermes --version` prints
+# vunknown. updateMechanism external: the package manager owns updates, never upstream's
+# updater. Shape after upstream's own Nix stamp (nix/hermes-agent.nix, schema 2).
+cat > "$SITE/install-stamp.json" <<STAMP
+{"schemaVersion": 2, "commit": "$HERMES_COMMIT", "commitDate": null, "branch": null, "dirty": false, "builtAt": null, "baseVersion": "$HERMES_VERSION", "displayVersion": "$HERMES_VERSION", "distance": 0, "tag": "$HERMES_TAG", "source": "build", "distribution": null, "updateMechanism": "external", "payload": "bootstrap"}
+STAMP
+chmod 0644 "$SITE/install-stamp.json"
+
 # Which upstream this package carries, for anyone on the router and for gate-upstream.
 cat > "$OUT/usr/lib/hermes-agent/upstream" <<UPSTREAM
 version=$HERMES_VERSION
+wheel_version=$HERMES_WHEEL_VERSION
 tag=$HERMES_TAG
 commit=$HERMES_COMMIT
 archive_sha256=$HERMES_TARBALL_SHA256
