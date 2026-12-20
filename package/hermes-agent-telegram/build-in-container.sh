@@ -25,11 +25,11 @@ case "$RELEASE" in
 esac
 # The upstream version, commit and exclusions come from one file; see package/upstream/.
 . "$(cd "$(dirname "$0")/../upstream" && pwd)/upstream.env"
-# r2: tornado 6.5.10, a security update named in upstream.env's HERMES_LIBRARY_FIXES.
-PKGREL=${PKGREL:-2}
+# r1 (1.0.8): the add-on follows the base to Hermes 1.0.8.
+PKGREL=${PKGREL:-1}
 # Must match the base package's own PKGREL when the two are published together, because
 # the dependency below is expressed against the upstream version rather than this.
-BASE_PKGREL=${BASE_PKGREL:-2}
+BASE_PKGREL=${BASE_PKGREL:-1}
 
 SRC=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SRC/../.." && pwd)
