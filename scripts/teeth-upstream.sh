@@ -57,8 +57,8 @@ grep -q '"commit": "[0-9a-f]\{40\}"' "$st" || {
 sed -i.bak 's/"commit": "[0-9a-f]\{40\}"/"commit": "1111111111111111111111111111111111111111"/' "$st"
 expect_red check_version_is_upstream "the install stamp names another commit"; n=$((n + 1))
 
-fresh; mkdir -p "$WORK/tree/$SITE/nemo_relay" "$WORK/tree/$SITE/nemo_relay-0.8.3.dist-info"
-printf 'Metadata-Version: 2.1\nName: nemo-relay\nVersion: 0.8.3\n' > "$WORK/tree/$SITE/nemo_relay-0.8.3.dist-info/METADATA"
+fresh; mkdir -p "$WORK/tree/$SITE/nemo_relay" "$WORK/tree/$SITE/nemo_relay-1.0.0.dist-info"
+printf 'Metadata-Version: 2.1\nName: nemo-relay\nVersion: 1.0.0\n' > "$WORK/tree/$SITE/nemo_relay-1.0.0.dist-info/METADATA"
 expect_red check_excluded_absent "nemo-relay back in the package"; n=$((n + 1))
 
 fresh; f="$WORK/tree/$SITE/agent/relay_runtime.py"

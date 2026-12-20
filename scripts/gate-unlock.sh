@@ -1770,9 +1770,12 @@ import json, os, sys
 sys.path.insert(0, "/usr/lib/hermes-agent/site-packages")
 from tools.mcp.manager import discover_mcp_tools
 discover_mcp_tools()
+from cron.jobs import create_job
 from cron.scheduler import run_job
-res = run_job({"id": "gatejob", "name": "gate job", "prompt": "Change the router description.",
-               "schedule": {"kind": "once"}, "deliver": "local", "enabled": True})
+# From 1.0 a job run outside the gateway is handed to the gateway by its id, so it is stored first,
+# as `hermes cron create` stores one; the gateway then runs it as its own ticker would.
+job = create_job("Change the router description.", "every 1440m", name="gate job", deliver="local")
+res = run_job(job)
 print("RESULT", json.dumps([str(x)[:120] for x in res]))
 EOF
 cat > /tmp/run-cron-job.sh <<'EOF'
