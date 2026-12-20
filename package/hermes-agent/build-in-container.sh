@@ -235,7 +235,7 @@ esac
 # in front of Anthropic's API on the router's loopback), handed on as upstream's own transport and
 # model.api_mode; upstream decides what it takes, and a mode the host overrides stops the start (Flint 2
 # 2026-12-05). CLAUDE.md, invariant 38.
-PKGREL=${PKGREL:-29}
+PKGREL=${PKGREL:-1}
 
 # What the package needs from the OpenWrt feed. Declared once, used by every mkpkg call
 # in this file: two copies of this list is how r4 shipped without bash on one arch.
