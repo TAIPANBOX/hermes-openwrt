@@ -6,6 +6,7 @@
 import hashlib
 import importlib.util
 import json
+import socket
 import os
 import pwd
 import random
@@ -1114,6 +1115,145 @@ procd_close_service
                 self.assertEqual((self.home / "config.yaml").read_text(), before)
         parsed, _raw = self._service_instance_json()
         self.assertEqual(parsed["instances"]["instance1"]["env"]["HERMES_OPENWRT_MAX_TURNS"], "20")
+
+
+    def bridge_with(self, model="runtime-model", endpoint="http://127.0.0.1:9/v1", **extra):
+        env = dict(self.env, **extra)
+        args = ["python3", str(FILES / "set-toolsets.py"), str(self.home), "memory", "",
+                endpoint, model, "admin"]
+        return subprocess.run(args, env=env, check=False, capture_output=True, text=True)
+
+    def silent_endpoint(self):
+        # Takes every connection, reads the request, and never answers: the shape of #35, a model
+        # endpoint whose path was dropped after the handshake. Counts the connections.
+        seen = []
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(64)
+        held = []
+        def serve():
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                seen.append(time.monotonic())
+                held.append(conn)
+        threading.Thread(target=serve, daemon=True).start()
+        def close():
+            listener.close()
+            for conn in held:
+                conn.close()
+        self.addCleanup(close)
+        return f"http://127.0.0.1:{listener.getsockname()[1]}/v1", seen
+
+    def test_a_turn_on_a_silent_endpoint_ends_and_says_so(self):
+        # #35: on 0.21.5 a scheduled turn held 11.5 minutes on an endpoint that never answered, and
+        # at 1.0 upstream's network wait and recovery ladder keep its inactivity limit from firing.
+        # With request_timeout the bridge turns both off and bounds each request, so the turn ends.
+        url, seen = self.silent_endpoint()
+        configured = self.bridge_with(endpoint=url, HERMES_OPENWRT_REQUEST_TIMEOUT="5")
+        self.assertEqual(configured.returncode, 0, configured.stderr)
+        agent = self.config()["agent"]
+        self.assertEqual((agent["offline_wait_minutes"], agent["auto_recovery_cycles"]), (0, 0))
+        self.assertEqual(self.config()["providers"]["uci"]["request_timeout_seconds"], 5)
+        env = dict(self.env, OPENAI_API_KEY="provider-runtime-canary", OPENAI_BASE_URL=url,
+                   HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost")
+        started = time.monotonic()
+        result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
+                                check=False, capture_output=True, text=True, timeout=240)
+        took = time.monotonic() - started
+        self.assertNotIn("HERMES_RUNTIME_OK", result.stdout)
+        self.assertLess(took, 180, f"the turn took {took:.0f} s")
+        self.assertTrue(seen, "the endpoint was never asked")
+        self.assertLessEqual(len(seen), 12, f"{len(seen)} connections")
+        for bad in ("4", "601", "two", ""):
+            with self.subTest(bad=bad):
+                before = (self.home / "config.yaml").read_text()
+                refused = self.bridge_with(endpoint=url, HERMES_OPENWRT_REQUEST_TIMEOUT=bad)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("request_timeout", refused.stderr)
+                self.assertEqual((self.home / "config.yaml").read_text(), before)
+
+    def refusing_reasoning_endpoint(self):
+        # Answers like OpenAI does for gpt-4o-mini: 400 to a request that carries reasoning_effort,
+        # a reply to one that does not. Records whether each request carried it.
+        carried = []
+        class Endpoint(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                asked = "reasoning_effort" in request or "reasoning" in request
+                carried.append(asked)
+                if asked:
+                    body = json.dumps({"error": {"message": "Unrecognized request argument supplied: reasoning_effort",
+                                                 "type": "invalid_request_error"}}).encode()
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                chunks = [
+                    {"id": "r", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini",
+                     "choices": [{"index": 0, "delta": {"role": "assistant", "content": "HERMES_RUNTIME_OK"},
+                                  "finish_reason": None}]},
+                    {"id": "r", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini",
+                     "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                ]
+                if request.get("stream"):
+                    body = ("".join("data: " + json.dumps(c) + "\n\n" for c in chunks) + "data: [DONE]\n\n").encode()
+                    kind = "text/event-stream"
+                else:
+                    body = json.dumps({"id": "r", "object": "chat.completion", "created": 1, "model": "gpt-4o-mini",
+                                       "choices": [{"index": 0, "message": {"role": "assistant", "content": "HERMES_RUNTIME_OK"},
+                                                    "finish_reason": "stop"}],
+                                       "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode()
+                    kind = "application/json"
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        server = HTTPServer(("127.0.0.1", 0), Endpoint)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}/v1", carried
+
+    def test_a_model_that_refuses_reasoning_is_never_asked_for_it(self):
+        # #36: gpt-4o-mini answered 400 to the first request of every turn, which carried
+        # reasoning_effort. With reasoning=auto (the default) the bridge marks the gpt-4o family
+        # as taking none, and no request carries it, the first included.
+        url, carried = self.refusing_reasoning_endpoint()
+        configured = self.bridge_with(model="gpt-4o-mini", endpoint=url, HERMES_OPENWRT_REASONING="auto")
+        self.assertEqual(configured.returncode, 0, configured.stderr)
+        self.assertIs(self.config()["model_overrides"]["uci"]["gpt-4o-mini"]["supports_reasoning"], False)
+        env = dict(self.env, OPENAI_API_KEY="provider-runtime-canary", OPENAI_BASE_URL=url,
+                   HERMES_MODEL="gpt-4o-mini", NO_PROXY="127.0.0.1,localhost")
+        result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
+                                check=False, capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HERMES_RUNTIME_OK", result.stdout)
+        self.assertTrue(carried)
+        self.assertEqual(sum(carried), 0, f"{sum(carried)} of {len(carried)} requests asked for reasoning")
+
+    def test_reasoning_follows_uci(self):
+        # A level is asked on every request; off marks any model as taking none; auto leaves a model
+        # outside the refusing families to its provider, and takes back what off or auto wrote.
+        self.assertEqual(self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="high").returncode, 0)
+        self.assertEqual(self.config()["agent"]["reasoning_effort"], "high")
+        self.assertNotIn("model_overrides", self.config())
+        self.assertEqual(self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="off").returncode, 0)
+        self.assertNotIn("reasoning_effort", self.config()["agent"])
+        self.assertIs(self.config()["model_overrides"]["uci"]["some-model"]["supports_reasoning"], False)
+        self.assertEqual(self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="auto").returncode, 0)
+        self.assertNotIn("model_overrides", self.config())
+        refused = self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="max")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("reasoning", refused.stderr)
 
 
     # ---- The owner profile: no root, and the router only through openwrt-mcp ----

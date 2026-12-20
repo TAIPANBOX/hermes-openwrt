@@ -552,7 +552,7 @@ llm_gateway_endpoint() {
 
 start_service() {
 	local enabled data_dir base_url model key_file mem_max respawn llm_gateway
-	local mcp_url mcp_token_file key profile profile_set run_user max_turns
+	local mcp_url mcp_token_file key profile profile_set run_user max_turns request_timeout reasoning cron_timeout
 	local sec_factor sec_window sec_max sec_lockout sec_packages sec_approver approvals pkg_grant v
 	local agent_network
 	local api_on api_port api_key_file api_hourly api_budget
@@ -580,6 +580,13 @@ start_service() {
 	config_get mcp_token_file main router_mcp_token_file ''
 	config_get profile_set    main profile ''
 	config_get max_turns      main max_turns '20'
+	# How long one model request may take, and how a turn's reasoning setting is chosen (#35, #36);
+	# set-toolsets.py refuses a value it cannot use.
+	config_get request_timeout main request_timeout '120'
+	config_get reasoning      main reasoning 'auto'
+	# Upstream's limit on a scheduled job that has gone quiet, in seconds (0 lifts it).
+	config_get cron_timeout   main cron_timeout '600'
+	case "$cron_timeout" in ''|*[!0-9]*) echo "hermes-agent: cron_timeout must be a whole number of seconds" >&2; return 1 ;; esac
 	config_get_bool llm_gateway main llm_gateway 0
 	# The protocol of base_url, when its host does not say it: upstream's own setting, handed on
 	# (set-toolsets.py uci_api_mode refuses a mode upstream does not take or the host overrides).
@@ -900,6 +907,8 @@ start_service() {
 	# configuration, and a file written here as root would be one the agent cannot update.
 	HERMES_HOME="$data_dir" PYTHONPATH=/usr/lib/hermes-agent/site-packages \
 		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
+		HERMES_OPENWRT_REQUEST_TIMEOUT="$request_timeout" \
+		HERMES_OPENWRT_REASONING="$reasoning" \
 		HERMES_OPENWRT_FACTOR="$sec_factor" \
 		HERMES_OPENWRT_PACKAGES="$pkg_grant" \
 		HERMES_OPENWRT_APPROVALS="$approvals" \
@@ -942,6 +951,9 @@ start_service() {
 		HERMES_OPENWRT_READ_UBUS="$(printf '%s %s' "$MCP_READ_UBUS" "$MCP_CRON_READ_UBUS" | tr ' ' ',')" \
 		HERMES_OPENWRT_API_MODE="$api_mode" \
 		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
+		HERMES_OPENWRT_REQUEST_TIMEOUT="$request_timeout" \
+		HERMES_OPENWRT_REASONING="$reasoning" \
+		HERMES_CRON_TIMEOUT="$cron_timeout" \
 		HERMES_OPENWRT_PROVIDERS="${providers#;}"
 	# The console's questions: on or off, and for on the port, the limits and the key file's PATH;
 	# the wrapper reads the key at exec, like every other.
