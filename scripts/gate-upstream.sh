@@ -285,14 +285,16 @@ rm -rf /tmp/hermes-install-state-0 && mkdir -p /tmp/gate-planted && ln -s /tmp/g
 rm -rf /tmp/gate-planted; rm -rf /tmp/hermes-set-aside.*
 # Any other user cannot move an entry aside, so a link where its folder belongs refuses its start;
 # root, making the agent's folder before a drop, moves the link aside and makes a real one.
-huid=$(id -u hermes)
+# The agent's user where the package made it, else nobody (the core suite's image has no hermes).
+agent=hermes; id -u "$agent" >/dev/null 2>&1 || agent=nobody
+huid=$(id -u "$agent")
 rm -rf "/tmp/hermes-install-state-$huid" && mkdir -p /tmp/gate-planted && ln -s /tmp/gate-planted "/tmp/hermes-install-state-$huid"
-if /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes /bin/sh -c '. /usr/lib/hermes-agent/hermes-env' >/dev/null 2>&1; then
+if /usr/bin/python3 -I -B /usr/libexec/hermes-drop "$agent" /bin/sh -c '. /usr/lib/hermes-agent/hermes-env' >/dev/null 2>&1; then
 	fail "[8/9] check_install_state_named" "a link planted as the agent's folder did not refuse the agent's own start"
 fi
-made=$(sh -c '. /usr/lib/hermes-agent/hermes-env; hermes_install_state_for hermes' 2>/dev/null) \
+made=$(sh -c '. /usr/lib/hermes-agent/hermes-env; hermes_install_state_for "$1"' sh "$agent" 2>/dev/null) \
 	&& [ "$made" = "/tmp/hermes-install-state-$huid" ] && [ ! -L "$made" ] \
-	&& [ -n "$(find "$made" -maxdepth 0 -type d -user hermes -perm 0700)" ] && [ -d /tmp/gate-planted ] \
+	&& [ -n "$(find "$made" -maxdepth 0 -type d -user "$agent" -perm 0700)" ] && [ -d /tmp/gate-planted ] \
 	|| fail "[8/9] check_install_state_named" "root did not replace a link planted as the agent's folder with the agent's own"
 rm -rf /tmp/gate-planted; rm -rf /tmp/hermes-set-aside.*
 # Python's per-user site (HOME is the agent's data directory) is never read: a usercustomize.py

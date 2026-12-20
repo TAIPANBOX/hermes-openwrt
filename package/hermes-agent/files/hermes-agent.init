@@ -959,7 +959,6 @@ start_service() {
 		HERMES_OPENWRT_NETWORK="$agent_network" \
 		HERMES_OPENWRT_READ_UBUS="$(printf '%s %s' "$MCP_READ_UBUS" "$MCP_CRON_READ_UBUS" | tr ' ' ',')" \
 		HERMES_OPENWRT_API_MODE="$api_mode" \
-		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
 		HERMES_OPENWRT_REQUEST_TIMEOUT="$request_timeout" \
 		HERMES_OPENWRT_REASONING="$reasoning" \
 		HERMES_OPENWRT_GATEWAY_PORT="$gateway_api_port" \
@@ -969,6 +968,7 @@ start_service() {
 		HERMES_STREAM_STALE_TIMEOUT="$request_timeout" \
 		HERMES_LOCAL_STREAM_STALE_TIMEOUT="$request_timeout" \
 		HERMES_API_CALL_STALE_TIMEOUT="$request_timeout" \
+		HERMES_OPENWRT_MAX_TURNS="$max_turns" \
 		HERMES_OPENWRT_PROVIDERS="${providers#;}"
 	# The console's questions: on or off, and for on the port, the limits and the key file's PATH;
 	# the wrapper reads the key at exec, like every other.
