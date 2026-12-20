@@ -1256,6 +1256,49 @@ procd_close_service
         self.assertIn("reasoning", refused.stderr)
 
 
+    def test_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote(self):
+        # A router upgraded from r29 keeps its data directory: a config.yaml 0.21.5 stamped at
+        # schema 33, the bridge's own entries and the operator's prompt. The 1.0 bridge must take
+        # it, a turn must run on it, and upstream's own migration (any `hermes config`, doctor or
+        # update runs it) must keep what the router wrote: its v34 step blanks agent.system_prompt
+        # when it is a built-in personality's text, and only then.
+        url, received = self.fake_endpoint()
+        old = {"_config_version": 33,
+               "model": {"default": "runtime-model", "provider": "uci", "base_url": url,
+                         "api_mode": "chat_completions", "api_key": "${OPENAI_API_KEY}"},
+               "providers": {"uci": {"name": "Main (127.0.0.1)", "api": url,
+                                     "key_env": "OPENAI_API_KEY", "default_model": "runtime-model"}},
+               "agent": {"max_turns": 20, "system_prompt": "Answer in one line."},
+               "platform_toolsets": {"cli": ["memory"], "telegram": ["memory"]},
+               "display": {"personality": ""}}
+        (self.home / "config.yaml").write_text(yaml.safe_dump(old))
+        configured = self.bridge_with(endpoint=url, HERMES_OPENWRT_MAX_TURNS="20",
+                                      HERMES_OPENWRT_REQUEST_TIMEOUT="120", HERMES_OPENWRT_REASONING="auto")
+        self.assertEqual(configured.returncode, 0, configured.stderr)
+        env = dict(self.env, OPENAI_API_KEY="provider-runtime-canary", OPENAI_BASE_URL=url,
+                   HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost")
+        result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
+                                check=False, capture_output=True, text=True, timeout=90)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HERMES_RUNTIME_OK", result.stdout)
+        migrate = subprocess.run(["python3", "-c", "from hermes_cli.config import migrate_config; "
+                                  "migrate_config(interactive=False, quiet=True)"],
+                                 env=env, check=False, capture_output=True, text=True, timeout=60)
+        self.assertEqual(migrate.returncode, 0, migrate.stderr)
+        after = self.config()
+        self.assertGreater(after.get("_config_version", 0), 33)
+        self.assertEqual(after["agent"]["system_prompt"], "Answer in one line.")
+        self.assertEqual(after["agent"]["max_turns"], 20)
+        self.assertEqual(after["providers"]["uci"]["key_env"], "OPENAI_API_KEY")
+        self.assertEqual(after["model"]["provider"], "uci")
+        # And the bridge, run again as every start runs it, leaves the migrated file as it is.
+        before = (self.home / "config.yaml").read_text()
+        again = self.bridge_with(endpoint=url, HERMES_OPENWRT_MAX_TURNS="20",
+                                 HERMES_OPENWRT_REQUEST_TIMEOUT="120", HERMES_OPENWRT_REASONING="auto")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual((self.home / "config.yaml").read_text(), before)
+
+
     # ---- The owner profile: no root, and the router only through openwrt-mcp ----
 
     def bridge(self, profile, factor=None, mcp="", tools="file,terminal,memory", packages=None):
