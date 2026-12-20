@@ -271,7 +271,7 @@ state = install_state_dir(root)
 home = Path(os.environ.get("HERMES_HOME", "/srv/hermes")).resolve()
 assert state.resolve() != home and home not in state.resolve().parents, f"install state {state} is inside HERMES_HOME"
 st = state.lstat()
-assert stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700, f"{state} is not this user's 0700 folder"
+assert stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700, f"{state} is not a 0700 folder of this user"
 pt = state.parent.lstat()
 assert stat.S_ISDIR(pt.st_mode) and (pt.st_uid == os.getuid() or (pt.st_uid == 0 and pt.st_mode & stat.S_ISVTX)), f"{state.parent} is shared and not sticky"
 print(state)' 2>&1) || { echo "$out" | tail -5; fail "[8/9] check_install_state_named" "see above"; }

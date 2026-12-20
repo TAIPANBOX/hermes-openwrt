@@ -6,6 +6,7 @@
 import hashlib
 import importlib.util
 import json
+import signal
 import socket
 import os
 import pwd
@@ -41,11 +42,39 @@ def gateway_json(stdout):
     return json.loads("\n".join(line for line in stdout.splitlines() if not line.startswith("jail: ")))
 
 
+def stop_runtimes_of(home):
+    """Ends every process whose HERMES_HOME is `home` (the runtime 1.0 starts) and waits for it."""
+    pids = []
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit() or int(proc.name) == os.getpid():
+            continue
+        try:
+            env = (proc / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if ("HERMES_HOME=%s" % home).encode() in env:
+            pids.append(int(proc.name))
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    deadline = time.monotonic() + 10
+    while pids and time.monotonic() < deadline:
+        pids = [pid for pid in pids if Path("/proc/%d" % pid).exists()
+                and "Z" not in (Path("/proc/%d/stat" % pid).read_text(errors="replace").split(") ")[-1][:1])]
+        time.sleep(0.1)
+
+
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
+        # From 1.0 every chat and one-shot runs in a gateway runtime: with none running for the data
+        # directory, `hermes -z` starts one that outlives it by ten idle minutes. Registered after the
+        # directory's own cleanup, so it runs first.
+        self.addCleanup(stop_runtimes_of, self.home)
         # The data directory belongs to the user the agent runs as (owner is the default
         # profile), as the init leaves it: the wrapper runs its helpers and the gateway
         # as that user, so a directory root made would be one it cannot write in.
@@ -603,7 +632,8 @@ class RuntimeTests(unittest.TestCase):
                    HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost")
         result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
                                 check=False, capture_output=True, text=True, timeout=90)
-        self.assertEqual(result.returncode, 0, result.stderr + self.upstream_logs())
+        self.assertEqual(result.returncode, 0, result.stderr + self.upstream_logs()
+                         + "\n--- the environment's names: " + " ".join(sorted(gateway)))
         self.assertIn("HERMES_RUNTIME_OK", result.stdout)
         # Every call reaches the endpoint UCI names, with its model and key. Exactly one is
         # the agent's turn, with tools; from 0.21 upstream also names the session with one
@@ -1177,7 +1207,9 @@ procd_close_service
         self.assertNotIn("HERMES_RUNTIME_OK", result.stdout)
         self.assertLess(took, 180, f"the turn took {took:.0f} s")
         self.assertTrue(seen, "the endpoint was never asked")
-        self.assertLessEqual(len(seen), 12, f"{len(seen)} connections")
+        # Bounded, not one: upstream retries a failed call and its auxiliary calls (a title, vision)
+        # each make their own; 17 were seen with the five-second limit. What #35 needs is the end.
+        self.assertLessEqual(len(seen), 30, f"{len(seen)} connections")
         parsed, _raw = self._service_instance_json()
         service = parsed["instances"]["instance1"]["env"]
         for name in limits:
@@ -1307,15 +1339,22 @@ procd_close_service
         self.assertEqual(after["agent"]["max_turns"], 20)
         self.assertEqual(after["providers"]["uci"]["key_env"], "OPENAI_API_KEY")
         self.assertEqual(after["model"]["provider"], "uci")
-        # And the bridge, run again as every start runs it, leaves the migrated file as it is.
-        # (Upstream writes the file in its own layout; the bridge may write it in its own, so what is
-        # compared is what the file says.)
-        before = self.config()
-        again = self.bridge_with(endpoint=url, HERMES_OPENWRT_MAX_TURNS="20",
-                                 HERMES_OPENWRT_REQUEST_TIMEOUT="120", HERMES_OPENWRT_REASONING="auto")
+        # And the bridge, run again as every start runs it, keeps what the router wrote and what
+        # upstream's migration made of it; the toolsets are UCI's again (the migration adds its own
+        # `connections` to them), and a second run then changes nothing.
+        bridge = dict(endpoint=url, HERMES_OPENWRT_MAX_TURNS="20",
+                      HERMES_OPENWRT_REQUEST_TIMEOUT="120", HERMES_OPENWRT_REASONING="auto")
+        again = self.bridge_with(**bridge)
         self.assertEqual(again.returncode, 0, again.stderr)
+        bridged = self.config()
+        self.assertEqual(bridged["_config_version"], after["_config_version"])
+        self.assertEqual(bridged["agent"]["system_prompt"], "Answer in one line.")
+        self.assertEqual(bridged["agent"]["max_turns"], 20)
+        self.assertEqual(bridged["model"]["provider"], "uci")
+        third = self.bridge_with(**bridge)
+        self.assertEqual(third.returncode, 0, third.stderr)
         self.maxDiff = None
-        self.assertEqual(self.config(), before)
+        self.assertEqual(self.config(), bridged)
 
 
     # ---- The owner profile: no root, and the router only through openwrt-mcp ----

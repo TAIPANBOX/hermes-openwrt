@@ -28,6 +28,7 @@ and openwrt-mcp wrote, with the gateway's logging at DEBUG.
 """
 import base64, calendar, hashlib, hmac, http.server, json, os, re, socketserver, struct, subprocess, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
+from pathlib import Path
 
 TG_PORT, MODEL_PORT, CTL_PORT = 8741, 8742, 8743
 FAKE_DIR = os.environ.get("FAKE_DIR", "/tmp/fakes")
