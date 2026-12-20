@@ -501,7 +501,10 @@ def main() -> int:
         known = config.get("known_plugin_toolsets") or {}
         if not isinstance(known, dict):
             raise TypeError("known_plugin_toolsets must be a mapping")
-        for platform in ("telegram", "cron"):
+        # cli: `hermes -z` and `hermes chat` from a shell. From 1.0 they run in the gateway's runtime
+        # under this platform, and left unset it takes upstream's whole default set, the browser
+        # included, which the router's selection never offered.
+        for platform in ("telegram", "cron", "cli"):
             previous = platforms.get(platform, [])
             plugins = known.get(platform, []) or []
             if not isinstance(previous, list) or not isinstance(plugins, list):

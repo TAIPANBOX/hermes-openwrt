@@ -113,14 +113,15 @@ class RuntimeTests(unittest.TestCase):
 
     def test_gateway_selection(self):
         self.assertEqual(self.configure().returncode, 0)
-        for platform in ("telegram", "cron"):
+        for platform in ("telegram", "cron", "cli"):
             actual = _get_platform_tools(self.config(), platform)
             self.assertIn("memory", actual)
-            self.assertFalse({"terminal", "file", "code_execution"} & actual, actual)
+            self.assertFalse({"terminal", "file", "code_execution"} & actual, (platform, actual))
+            self.assertFalse([t for t in actual if t.startswith("browser")], (platform, actual))
 
     def test_empty_selection(self):
         self.assertEqual(self.configure("").returncode, 0)
-        for platform in ("telegram", "cron"):
+        for platform in ("telegram", "cron", "cli"):
             self.assertFalse({"terminal", "file", "memory"} &
                              _get_platform_tools(self.config(), platform))
 
