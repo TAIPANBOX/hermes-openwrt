@@ -88,9 +88,9 @@ expect_red check_assets_resolve "env fragment forgets the locales"; n=$((n + 1))
 fresh; rm -f "$WORK/tree/$SITE/plugins/platforms/telegram"/plugin.y*ml
 expect_red check_platform_plugins_ship "Telegram plugin manifest missing"; n=$((n + 1))
 
-fresh; grep -q '^export HERMES_INSTALL_STATE_DIR=' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
+fresh; grep -q '^[[:space:]]*export HERMES_INSTALL_STATE_DIR' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
 	echo "teeth-upstream: hermes-env names no install-state folder; retarget the fault" >&2; exit 1; }
-sed -i.bak '/^export HERMES_INSTALL_STATE_DIR=/d' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
+sed -i.bak '/^[[:space:]]*export HERMES_INSTALL_STATE_DIR/d' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
 expect_red check_install_state_named "the launcher forgets the install-state folder"; n=$((n + 1))
 
 fresh; grep -q 'perm 0700' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
@@ -98,9 +98,9 @@ fresh; grep -q 'perm 0700' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
 sed -i.bak 's/mkdir -m 0700/mkdir -m 0777/; s/-perm 0700/-perm 0777/' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
 expect_red check_install_state_named "the install-state folder made writable by anyone"; n=$((n + 1))
 
-fresh; grep -q 'mv -f "$HERMES_INSTALL_STATE_DIR" "$_hs_aside/"' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
+fresh; grep -q 'mv -f "$_hs_dir" "$_hs_aside/"' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
 	echo "teeth-upstream: hermes-env no longer replaces a planted entry; retarget the fault" >&2; exit 1; }
-sed -i.bak 's/	_hs_aside=$(mktemp .*/	:/; s/	exit 1$/	:/' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
+sed -i.bak 's/		_hs_aside=$(mktemp .*/		:/' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
 expect_red check_install_state_named "hermes-env keeps and takes a planted link"; n=$((n + 1))
 
 fresh; printf 'def f():\n    match x:\n        case 1 if:\n            pass\n' > "$WORK/tree/$SITE/tools/zz_teeth_syntax.py"

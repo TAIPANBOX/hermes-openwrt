@@ -28,24 +28,34 @@ export HERMES_DISABLE_LAZY_INSTALLS=1
 # without the sticky bit. In the
 # gateway's sandbox /tmp is the agent's own, emptied at every start (hermes-jail); outside it,
 # root's /tmp is sticky. Not an operator's choice: always set.
+# hermes_install_state_for <user>, as root: make that user's folder (its own, 0700; anything else
+# found under the name is moved aside, by one rename into a fresh mktemp folder, never deleted) and
+# print its path. The launcher and hermes-login call it before they drop to the agent's user.
+hermes_install_state_for() {
+	_hs_id=$(id -u "$1" 2>/dev/null) || return 1
+	_hs_dir="/tmp/hermes-install-state-$_hs_id"
+	if [ -L "$_hs_dir" ] || { [ -e "$_hs_dir" ] \
+			&& [ -z "$(find "$_hs_dir" -maxdepth 0 -type d -user "$_hs_id" -perm 0700 2>/dev/null)" ]; }; then
+		_hs_aside=$(mktemp -d /tmp/hermes-set-aside.XXXXXX) && mv -f "$_hs_dir" "$_hs_aside/" || return 1
+	fi
+	[ -e "$_hs_dir" ] || { mkdir -m 0700 "$_hs_dir" && chown "$1" "$_hs_dir"; } || return 1
+	echo "$_hs_dir"
+}
 _hs_uid=$(id -u)
-export HERMES_INSTALL_STATE_DIR="/tmp/hermes-install-state-$_hs_uid"
-# Root moves anything else found under the name aside (a link or a folder somebody made first), so
-# a planted entry costs nothing; another user cannot, and is refused below.
-if [ "$_hs_uid" = 0 ] && { [ -L "$HERMES_INSTALL_STATE_DIR" ] \
-		|| { [ -e "$HERMES_INSTALL_STATE_DIR" ] && [ -z "$(find "$HERMES_INSTALL_STATE_DIR" -maxdepth 0 -type d -user 0 -perm 0700 2>/dev/null)" ]; }; }; then
-	# Moved aside by one rename(2), never deleted: nothing walks into a tree someone else owns,
-	# and what it held stays in /tmp, which is RAM and cleared at the next boot.
-	# Into a fresh folder mktemp makes (root's, 0700, a name nobody could plant first).
-	_hs_aside=$(mktemp -d /tmp/hermes-set-aside.XXXXXX) && mv -f "$HERMES_INSTALL_STATE_DIR" "$_hs_aside/" || exit 1
-	unset _hs_aside
-fi
-[ -e "$HERMES_INSTALL_STATE_DIR" ] || [ -L "$HERMES_INSTALL_STATE_DIR" ] || mkdir -m 0700 "$HERMES_INSTALL_STATE_DIR" 2>/dev/null
-if [ -L /tmp ] || { [ -z "$(find /tmp -maxdepth 0 -type d -user "$_hs_uid" 2>/dev/null)" ] \
-		&& [ -z "$(find /tmp -maxdepth 0 -type d -user 0 -perm -1000 2>/dev/null)" ]; } \
-	|| [ -L "$HERMES_INSTALL_STATE_DIR" ] \
-	|| [ -z "$(find "$HERMES_INSTALL_STATE_DIR" -maxdepth 0 -type d -user "$_hs_uid" -perm 0700 2>/dev/null)" ]; then
-	echo "hermes: $HERMES_INSTALL_STATE_DIR is not this user's own folder (mode 0700) in a /tmp others cannot swap it in; refusing to start" >&2
-	exit 1
+if [ "$_hs_uid" = 0 ]; then
+	HERMES_INSTALL_STATE_DIR=$(hermes_install_state_for root) || {
+		echo "hermes: cannot make root's install-state folder in /tmp; refusing to start" >&2; exit 1; }
+	export HERMES_INSTALL_STATE_DIR
+else
+	# Another user cannot move an entry aside, so anything but its own folder refuses the start.
+	export HERMES_INSTALL_STATE_DIR="/tmp/hermes-install-state-$_hs_uid"
+	[ -e "$HERMES_INSTALL_STATE_DIR" ] || [ -L "$HERMES_INSTALL_STATE_DIR" ] || mkdir -m 0700 "$HERMES_INSTALL_STATE_DIR" 2>/dev/null
+	if [ -L /tmp ] || { [ -z "$(find /tmp -maxdepth 0 -type d -user "$_hs_uid" 2>/dev/null)" ] \
+			&& [ -z "$(find /tmp -maxdepth 0 -type d -user 0 -perm -1000 2>/dev/null)" ]; } \
+		|| [ -L "$HERMES_INSTALL_STATE_DIR" ] \
+		|| [ -z "$(find "$HERMES_INSTALL_STATE_DIR" -maxdepth 0 -type d -user "$_hs_uid" -perm 0700 2>/dev/null)" ]; then
+		echo "hermes: $HERMES_INSTALL_STATE_DIR is not this user's own folder (mode 0700) in a /tmp others cannot swap it in; refusing to start" >&2
+		exit 1
+	fi
 fi
 unset _hs_uid

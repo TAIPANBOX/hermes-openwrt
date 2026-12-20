@@ -191,7 +191,13 @@ hermes = next(site.glob("hermes_agent-*.dist-info"))
 declared = set()
 for line in (hermes / "METADATA").read_text().splitlines():
     if line.startswith("Requires-Dist:") and "extra ==" not in line:
-        declared.add(canon(re.split(r"[\s\[<>=!~;(]", line.split(":", 1)[1].strip())[0]))
+        spec = line.split(":", 1)[1].strip()
+        marker = spec.split(";", 1)[1] if ";" in spec else ""
+        # A requirement for Windows or macOS alone (1.0's winrt bindings) is not one a router has.
+        if re.search(r"""(sys_platform|platform_system)\s*==\s*['"](win32|Windows|darwin|Darwin)['"]""", marker) \
+                and "linux" not in marker.lower():
+            continue
+        declared.add(canon(re.split(r"[\s\[<>=!~;(]", spec)[0]))
 gone = {canon(e) for e in excluded}
 missing_core = sorted(d for d in declared - have - gone
                       if d not in {"tzdata", "pywinpty", "pywin32", "concurrent-log-handler"})

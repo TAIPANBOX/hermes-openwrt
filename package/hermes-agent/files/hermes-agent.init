@@ -581,7 +581,9 @@ start_service() {
 	config_get profile_set    main profile ''
 	config_get max_turns      main max_turns '20'
 	# How long one model request may take, and how a turn's reasoning setting is chosen (#35, #36);
-	# set-toolsets.py refuses a value it cannot use.
+	# set-toolsets.py refuses a value it cannot use. The limit also goes to upstream's own timeout
+	# variables below: they hold whichever provider the turn resolves to, and without them an
+	# endpoint on the LAN gets a 1800 s read timeout (upstream takes it for a slow local model).
 	config_get request_timeout main request_timeout '120'
 	config_get reasoning      main reasoning 'auto'
 	# Upstream's limit on a scheduled job that has gone quiet, in seconds (0 lifts it).
@@ -953,6 +955,11 @@ start_service() {
 		HERMES_OPENWRT_REQUEST_TIMEOUT="$request_timeout" \
 		HERMES_OPENWRT_REASONING="$reasoning" \
 		HERMES_CRON_TIMEOUT="$cron_timeout" \
+		HERMES_API_TIMEOUT="$request_timeout" \
+		HERMES_STREAM_READ_TIMEOUT="$request_timeout" \
+		HERMES_STREAM_STALE_TIMEOUT="$request_timeout" \
+		HERMES_LOCAL_STREAM_STALE_TIMEOUT="$request_timeout" \
+		HERMES_API_CALL_STALE_TIMEOUT="$request_timeout" \
 		HERMES_OPENWRT_PROVIDERS="${providers#;}"
 	# The console's questions: on or off, and for on the port, the limits and the key file's PATH;
 	# the wrapper reads the key at exec, like every other.

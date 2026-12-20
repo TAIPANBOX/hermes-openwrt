@@ -668,10 +668,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(received)
         for call in received:
             self.assertEqual(call[:3], ("/v1/chat/completions", "runtime-model", "Bearer provider-runtime-canary"))
-        # Two calls: the agent's turn, with tools, and the session title, without, which is
-        # the bare `custom` route that fell to OpenRouter before r8.
+        # The agent's turn, with tools, and up to 1.0 the session title, without, which is the bare
+        # `custom` route that fell to OpenRouter before r8; 1.0's one-shot names no session. Every
+        # call that is made lands here (above).
         self.assertEqual(sum(1 for call in received if call[3]), 1, received)
-        self.assertEqual(len(received), 2, received)
+        self.assertLessEqual(len(received), 2, received)
 
     def test_dotenv_cannot_move_the_endpoint_the_wrapper_names(self):
         # The wrapper hands upstream CUSTOM_BASE_URL equal to the UCI endpoint (above). An upstream
@@ -1164,8 +1165,11 @@ procd_close_service
         agent = self.config()["agent"]
         self.assertEqual((agent["offline_wait_minutes"], agent["auto_recovery_cycles"]), (0, 0))
         self.assertEqual(self.config()["providers"]["uci"]["request_timeout_seconds"], 5)
+        # The service's environment for request_timeout=5 (the init), checked below.
+        limits = {name: "5" for name in ("HERMES_API_TIMEOUT", "HERMES_STREAM_READ_TIMEOUT", "HERMES_STREAM_STALE_TIMEOUT",
+                                          "HERMES_LOCAL_STREAM_STALE_TIMEOUT", "HERMES_API_CALL_STALE_TIMEOUT")}
         env = dict(self.env, OPENAI_API_KEY="provider-runtime-canary", OPENAI_BASE_URL=url,
-                   HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost")
+                   HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost", **limits)
         started = time.monotonic()
         result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
                                 check=False, capture_output=True, text=True, timeout=240)
@@ -1174,6 +1178,11 @@ procd_close_service
         self.assertLess(took, 180, f"the turn took {took:.0f} s")
         self.assertTrue(seen, "the endpoint was never asked")
         self.assertLessEqual(len(seen), 12, f"{len(seen)} connections")
+        parsed, _raw = self._service_instance_json()
+        service = parsed["instances"]["instance1"]["env"]
+        for name in limits:
+            self.assertEqual(service.get(name), "120", name)
+        self.assertEqual(service.get("HERMES_CRON_TIMEOUT"), "600")
         for bad in ("4", "601", "two", ""):
             with self.subTest(bad=bad):
                 before = (self.home / "config.yaml").read_text()
@@ -1299,11 +1308,14 @@ procd_close_service
         self.assertEqual(after["providers"]["uci"]["key_env"], "OPENAI_API_KEY")
         self.assertEqual(after["model"]["provider"], "uci")
         # And the bridge, run again as every start runs it, leaves the migrated file as it is.
-        before = (self.home / "config.yaml").read_text()
+        # (Upstream writes the file in its own layout; the bridge may write it in its own, so what is
+        # compared is what the file says.)
+        before = self.config()
         again = self.bridge_with(endpoint=url, HERMES_OPENWRT_MAX_TURNS="20",
                                  HERMES_OPENWRT_REQUEST_TIMEOUT="120", HERMES_OPENWRT_REASONING="auto")
         self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual((self.home / "config.yaml").read_text(), before)
+        self.maxDiff = None
+        self.assertEqual(self.config(), before)
 
 
     # ---- The owner profile: no root, and the router only through openwrt-mcp ----
@@ -4729,7 +4741,7 @@ esac
         result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"],
                                 env=dict(gateway, NO_PROXY="127.0.0.1,localhost"),
                                 check=False, capture_output=True, text=True, timeout=90)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr + self.upstream_logs())
         self.assertIn("HERMES_RUNTIME_OK", result.stdout)
         self.assertTrue(received)
         for call in received:

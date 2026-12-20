@@ -49,14 +49,8 @@ chmod 0700 "$data_dir"
 as_agent() {
 	if [ "$(id -u)" = 0 ] && [ -z "${HERMES_OPENWRT_AS_ROOT:-}" ] \
 	   && [ "$(ls -ldn "$data_dir" | awk '{print $3}')" = "$(id -u hermes 2>/dev/null)" ]; then
-		# The agent's own install-state folder, as hermes-env makes it for root (see there): made
-		# here by root, owned by hermes, 0700, anything else under the name moved aside first.
-		state="/tmp/hermes-install-state-$(id -u hermes)"
-		[ ! -L "$state" ] && [ -n "$(find "$state" -maxdepth 0 -type d -user hermes -perm 0700 2>/dev/null)" ] || {
-			# Moved aside by one rename(2), never deleted as root (see hermes-env).
-			{ [ ! -e "$state" ] && [ ! -L "$state" ] || { aside=$(mktemp -d /tmp/hermes-set-aside.XXXXXX) && mv -f "$state" "$aside/"; }; } \
-				&& mkdir -m 0700 "$state" && chown hermes:hermes "$state"
-		} || { echo "hermes-login: cannot make $state" >&2; exit 1; }
+		# The agent's own install-state folder, not root's (see hermes-env).
+		state=$(hermes_install_state_for hermes) || { echo "hermes-login: cannot make the agent's install-state folder" >&2; exit 1; }
 		HERMES_INSTALL_STATE_DIR="$state" /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"
 	else
 		"$@"

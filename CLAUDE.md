@@ -1509,7 +1509,8 @@ It makes no model API call. Test credentials are synthetic. Host tools are not i
     named, so `hermes-env`, which `/usr/bin/hermes` sources for the gateway and every shell use, sets
     `HERMES_INSTALL_STATE_DIR` to `/tmp/hermes-install-state-<uid>`: the process keeps its locks there,
     so it is the running user's own, made 0700; root moves anything else found under the name aside
-    by one rename (never a recursive delete),
+    by one rename (never a recursive delete), and makes the agent's own folder the same way before
+    `/usr/bin/hermes` or `hermes-login` drops to it (a tool the agent runs reads the folder too),
     and any other user's start is refused if it is a link, another user's, of other modes, or in a /tmp that is shared without the sticky bit (in the gateway's
     sandbox /tmp is the agent's own and emptied at every start). runtime-check refuses a `.env`
     naming it (gate: `scripts/gate-upstream.sh` `check_install_state_named`, which also plants a link
@@ -1519,7 +1520,9 @@ It makes no model API call. Test credentials are synthetic. Host tools are not i
     every retry, backoff and network wait counts as activity, so the bridge writes
     `agent.offline_wait_minutes: 0`, `agent.auto_recovery_cycles: 0` and the main provider's
     `request_timeout_seconds` and `stale_timeout_seconds` from `hermes.main.request_timeout` (default
-    120, 5 to 600), and the init hands `hermes.main.cron_timeout` (default 600) to `HERMES_CRON_TIMEOUT`
+    120, 5 to 600), hands the same limit to upstream's `HERMES_API_TIMEOUT`, `HERMES_STREAM_READ_TIMEOUT`
+    and the three stale-stream variables, which hold whichever provider a turn resolves to (an endpoint
+    on the LAN otherwise gets 1800 s, upstream taking it for a slow local model), and the init hands `hermes.main.cron_timeout` (default 600) to `HERMES_CRON_TIMEOUT`
     (test: `test_a_turn_on_a_silent_endpoint_ends_and_says_so`). A model that refuses a reasoning setting
     is never sent one (#36): `hermes.main.reasoning` (auto, off, low, medium, high; default auto) writes
     `model_overrides.<uci|custom>.<model>.supports_reasoning: false` under auto for the gpt-4o, gpt-4.1

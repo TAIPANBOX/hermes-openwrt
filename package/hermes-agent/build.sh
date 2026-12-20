@@ -237,7 +237,9 @@ fi
 if [ "$(id -u)" = 0 ] && [ -z "${HERMES_OPENWRT_AS_ROOT:-}" ]; then
 	dir=${HERMES_HOME:-${HOME:-/root}/.hermes}
 	if [ -d "$dir" ] && [ "$(ls -ldn "$dir" | awk '{print $3}')" = "$(id -u hermes 2>/dev/null)" ]; then
-		PYTHONPATH="$SITE${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 \
+		# The agent's own install-state folder, not root's (see hermes-env).
+		HERMES_INSTALL_STATE_DIR=$(hermes_install_state_for hermes) || { echo "hermes: cannot make the agent's install-state folder" >&2; exit 1; }
+		PYTHONPATH="$SITE${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 HERMES_INSTALL_STATE_DIR="$HERMES_INSTALL_STATE_DIR" \
 		exec /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes /usr/bin/python3 /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
 	fi
 fi
