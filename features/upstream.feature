@@ -79,8 +79,8 @@ Feature: The package carries a pinned upstream Hermes, without two heavy parts
 
   Scenario: start-up reads nothing the agent can write
     Given the package installed on OpenWrt, and an agent that may write anywhere in its data directory
-    When the launcher, the service or the sign-in helper starts Hermes
-    Then each names an install-state folder outside the data directory, owned by root, writable by nobody else and not a link
+    When the launcher starts Hermes, for the gateway or from a shell
+    Then it names an install-state folder outside the data directory that is the running user's own, mode 0700, and a link planted in its place refuses the start
     And upstream's start reads no environment from the data directory, so the agent cannot put its own code ahead of the router's, the owner's PIN check included
     # -> check_install_state_named
 

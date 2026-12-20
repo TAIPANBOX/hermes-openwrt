@@ -977,7 +977,10 @@ def check_scheduled_job_cannot_change():
     need("RESULT" in r.stdout, "the scheduled job did not run: " + (r.stdout + r.stderr)[-300:])
     need(desc() == "baseline-gate", "a scheduled job changed the router while an unlock was open: " + desc())
     tool_results = [m.get("content", "") for req in chat_requests() for m in req["body"].get("messages", []) if m.get("role") == "tool"]
-    need(any("scheduled job cannot change the router" in t for t in tool_results), "the job was not refused by the plugin; its tool results: " + " | ".join(t[:120] for t in tool_results[-2:]))
+    # From 1.0 upstream wraps a long tool result in an <untrusted_tool_result> block with a banner
+    # first; the diagnostic shows what is inside it.
+    inner = [t.split("\n\n", 1)[-1] if t.startswith("<untrusted_tool_result") else t for t in tool_results]
+    need(any("scheduled job cannot change the router" in t for t in tool_results), "the job was not refused by the plugin; its tool results: " + " | ".join(t[:240] for t in inner[-2:]))
     need(not locked(), "the window closed during the scheduled job, so the refusal was not the window's")
     return "with the window open the same uci_apply changed the router from the owner's chat and was refused for a scheduled job, which was told why"
 

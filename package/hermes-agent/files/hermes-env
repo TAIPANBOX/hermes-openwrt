@@ -22,6 +22,19 @@ export HERMES_DISABLE_LAZY_INSTALLS=1
 # environment it names FIRST on sys.path. $HERMES_HOME belongs to the agent's own user, so the
 # agent could plant that file and shadow the root-owned code at the next start, the owner's PIN
 # check included. A named folder is one start-up reads nothing from (upstream's contract:
-# named_install_state_dir), so naming one closes it; the folder is root's and empty, so nothing
-# the agent writes can appear in it either. Not an operator's choice: always set.
-export HERMES_INSTALL_STATE_DIR=/usr/lib/hermes-agent/install-state
+# named_install_state_dir); the process keeps its locks and markers there, so it is the running
+# user's own: one per user in /tmp, mode 0700, made here, and refused if it is not exactly that
+# (a link, another owner, other modes) or if /tmp is shared without the sticky bit. In the
+# gateway's sandbox /tmp is the agent's own, emptied at every start (hermes-jail); outside it,
+# root's /tmp is sticky. Not an operator's choice: always set.
+_hs_uid=$(id -u)
+export HERMES_INSTALL_STATE_DIR="/tmp/hermes-install-state-$_hs_uid"
+[ -e "$HERMES_INSTALL_STATE_DIR" ] || [ -L "$HERMES_INSTALL_STATE_DIR" ] || mkdir -m 0700 "$HERMES_INSTALL_STATE_DIR" 2>/dev/null
+if [ -L /tmp ] || { [ -z "$(find /tmp -maxdepth 0 -type d -user "$_hs_uid" 2>/dev/null)" ] \
+		&& [ -z "$(find /tmp -maxdepth 0 -type d -user 0 -perm -1000 2>/dev/null)" ]; } \
+	|| [ -L "$HERMES_INSTALL_STATE_DIR" ] \
+	|| [ -z "$(find "$HERMES_INSTALL_STATE_DIR" -maxdepth 0 -type d -user "$_hs_uid" -perm 0700 2>/dev/null)" ]; then
+	echo "hermes: $HERMES_INSTALL_STATE_DIR is not this user's own folder (mode 0700) in a /tmp others cannot swap it in; refusing to start" >&2
+	exit 1
+fi
+unset _hs_uid

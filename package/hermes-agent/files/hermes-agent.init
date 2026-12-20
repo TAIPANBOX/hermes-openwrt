@@ -935,7 +935,6 @@ start_service() {
 	procd_set_param env \
 		HERMES_HOME="$data_dir" \
 		HERMES_DISABLE_LAZY_INSTALLS=1 \
-		HERMES_INSTALL_STATE_DIR=/usr/lib/hermes-agent/install-state \
 		PYTHONDONTWRITEBYTECODE=1 \
 		OPENAI_BASE_URL="$base_url" \
 		HERMES_MODEL="$model" \

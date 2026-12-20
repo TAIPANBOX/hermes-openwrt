@@ -247,28 +247,33 @@ echo "PASS [7/9] check_platform_plugins_ship"
 # ---- 8. start-up reads no install state the agent can write ----
 # Since 1.0 upstream's start puts the environment named in $HERMES_HOME/installs/<key>/facts.json
 # first on sys.path unless the launcher names an install-state folder; $HERMES_HOME is the agent's
-# own, so without the name the agent could shadow root's code at the next start.
-out=$(hpy 'import os
+# own, so without the name the agent could shadow root's code at the next start. The launcher's
+# environment (hermes-env, which /usr/bin/hermes sources for the gateway too) must name one that
+# is the running user's own, outside HERMES_HOME, in a /tmp that is root's and sticky (or the
+# user's own, as in the gateway's sandbox).
+out=$(hpy 'import os, stat
 from pathlib import Path
 import pm
 from pm.environments import named_install_state_dir, install_state_dir
 root = Path(pm.__file__).resolve().parent.parent
 named = named_install_state_dir()
 assert named is not None, "the launcher names no install-state folder"
-state = install_state_dir(root).resolve()
-home = Path(os.environ["HERMES_HOME"]).resolve()
-assert state != home and home not in state.parents, f"install state {state} is inside HERMES_HOME"
-import stat
-for d in (state, *state.parents):
-    if not d.exists():
-        continue
-    st = d.lstat()
-    assert not stat.S_ISLNK(st.st_mode), f"{d} is a symlink"
-    assert st.st_uid == 0, f"{d} is not root's"
-    assert not st.st_mode & (stat.S_IWGRP | stat.S_IWOTH) or (st.st_mode & stat.S_ISVTX and d != state), f"{d} is writable by others"
-assert state.is_dir(), f"{state} does not exist"
+state = install_state_dir(root)
+home = Path(os.environ.get("HERMES_HOME", "/srv/hermes")).resolve()
+assert state.resolve() != home and home not in state.resolve().parents, f"install state {state} is inside HERMES_HOME"
+st = state.lstat()
+assert stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700, f"{state} is not this user's 0700 folder"
+pt = state.parent.lstat()
+assert stat.S_ISDIR(pt.st_mode) and (pt.st_uid == os.getuid() or (pt.st_uid == 0 and pt.st_mode & stat.S_ISVTX)), f"{state.parent} is shared and not sticky"
 print(state)' 2>&1) || { echo "$out" | tail -5; fail "[8/9] check_install_state_named" "see above"; }
-grep -q 'HERMES_INSTALL_STATE_DIR=/' /etc/init.d/hermes-agent || fail "[8/9] check_install_state_named" "the service's environment names no install-state folder"
+grep -q '^\. /usr/lib/hermes-agent/hermes-env' /usr/bin/hermes || fail "[8/9] check_install_state_named" "the launcher does not source hermes-env"
+# A folder planted where this user's belongs (a link to anywhere) refuses the start.
+rm -rf /tmp/hermes-install-state-0 && ln -s /srv /tmp/hermes-install-state-0
+if ( . /usr/lib/hermes-agent/hermes-env ) 2>/dev/null; then
+	rm -f /tmp/hermes-install-state-0
+	fail "[8/9] check_install_state_named" "a link planted as the install-state folder was taken"
+fi
+rm -f /tmp/hermes-install-state-0
 echo "      $out"
 echo "PASS [8/9] check_install_state_named"
 

@@ -49,7 +49,9 @@ chmod 0700 "$data_dir"
 as_agent() {
 	if [ "$(id -u)" = 0 ] && [ -z "${HERMES_OPENWRT_AS_ROOT:-}" ] \
 	   && [ "$(ls -ldn "$data_dir" | awk '{print $3}')" = "$(id -u hermes 2>/dev/null)" ]; then
-		/usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"
+		# Not root's install-state folder (hermes-env): the agent cannot open it, and these
+		# one-off imports are no entry launch that would need one.
+		HERMES_INSTALL_STATE_DIR= /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"
 	else
 		"$@"
 	fi
@@ -61,14 +63,14 @@ restart_if_running() {
 }
 if [ "${2:-}" = "--logout" ]; then
 	as_agent env HERMES_HOME="$data_dir" PYTHONPATH=/usr/lib/hermes-agent/site-packages \
-		HERMES_DISABLE_LAZY_INSTALLS=1 HERMES_INSTALL_STATE_DIR=/usr/lib/hermes-agent/install-state PYTHONDONTWRITEBYTECODE=1 \
+		HERMES_DISABLE_LAZY_INSTALLS=1 PYTHONDONTWRITEBYTECODE=1 \
 		/usr/bin/python3 -u -c 'from types import SimpleNamespace; from hermes_cli.auth import logout_command; logout_command(SimpleNamespace(provider="openai-codex"))'
 	restart_if_running
 	echo "hermes-login: ChatGPT is signed out."
 	exit 0
 fi
 as_agent env HERMES_HOME="$data_dir" PYTHONPATH=/usr/lib/hermes-agent/site-packages \
-	HERMES_DISABLE_LAZY_INSTALLS=1 HERMES_INSTALL_STATE_DIR=/usr/lib/hermes-agent/install-state PYTHONDONTWRITEBYTECODE=1 \
+	HERMES_DISABLE_LAZY_INSTALLS=1 PYTHONDONTWRITEBYTECODE=1 \
 	/usr/bin/python3 -u -c 'from hermes_cli.auth import _login_openai_codex; _login_openai_codex(None, None, force_new_login=True)'
 
 restart_if_running

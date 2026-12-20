@@ -1506,10 +1506,13 @@ It makes no model API call. Test credentials are synthetic. Host tools are not i
     moved to ruamel.yaml and the package's code reads config.yaml with PyYAML.
     Start-up reads nothing the agent can write: since 1.0 upstream's start puts the environment
     `$HERMES_HOME/installs/<key>/facts.json` names first on `sys.path` unless an install-state folder is
-    named, so `hermes-env`, the service and `hermes-login` set `HERMES_INSTALL_STATE_DIR` to
-    `/usr/lib/hermes-agent/install-state`, root's, empty and writable by nobody else, and runtime-check
-    refuses a `.env` naming it (gate: `scripts/gate-upstream.sh` `check_install_state_named`, teeth:
-    three faults in `scripts/teeth-upstream.sh`). Upstream's code compiles on 3.13 and every module the
+    named, so `hermes-env`, which `/usr/bin/hermes` sources for the gateway and every shell use, sets
+    `HERMES_INSTALL_STATE_DIR` to `/tmp/hermes-install-state-<uid>`: the process keeps its locks there,
+    so it is the running user's own, made 0700, and the start is refused if it is a link, another
+    user's, of other modes, or in a /tmp that is shared without the sticky bit (in the gateway's
+    sandbox /tmp is the agent's own and emptied at every start). runtime-check refuses a `.env`
+    naming it (gate: `scripts/gate-upstream.sh` `check_install_state_named`, which also plants a link
+    and requires the refusal; teeth: three faults in `scripts/teeth-upstream.sh`). Upstream's code compiles on 3.13 and every module the
     package imports resolves (gate: `check_code_compiles_and_imports`, two teeth faults).
     A model endpoint that never answers ends the turn (#35): upstream's cron limit counts inactivity and
     every retry, backoff and network wait counts as activity, so the bridge writes
