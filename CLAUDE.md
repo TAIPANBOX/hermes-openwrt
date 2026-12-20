@@ -1412,7 +1412,10 @@ any other `RELEASE`, and the next publish drops `24.10/` from the feed.
     other `sk-ant-` key. Upstream's own credential pool classifies by the same prefix. The hook is on the
     import, not an import of upstream's code from `hermes-start`, because main.py sets up its environment
     before it imports anything of upstream's. It fails closed: an upstream whose key test is not where the hook
-    expects stops the start. The package has no sign-in to Anthropic with a subscription, so an OAuth token in
+    expects stops the start. `@claude` 2026-12-20, 1.0.8-r1: upstream now classifies the Console key families
+    (`sk-ant-api`, `-usr`, `-svc`, `-admin`) as API keys itself (#133856), so the hook is removed from
+    `hermes-start` with its four mutants, which survived once upstream held the behaviour; the gate's check
+    below is unchanged and is what holds this invariant now. The package has no sign-in to Anthropic with a subscription, so an OAuth token in
     a key file, which only works as a Bearer, keeps the identity it needs and is the operator's own choice.
     Not covered: a process that is not started through `hermes-start` (the unlock plugin's and the helpers'
     own python makes no Anthropic call). (gate: `scripts/gate-runtime.sh`
