@@ -273,7 +273,7 @@ rm -rf /tmp/hermes-install-state-0 && mkdir -p /tmp/gate-planted && ln -s /tmp/g
 ( . /usr/lib/hermes-agent/hermes-env ) >/dev/null 2>&1 || fail "[8/9] check_install_state_named" "a planted link refused root's start instead of being replaced"
 [ ! -L /tmp/hermes-install-state-0 ] && [ -d /tmp/hermes-install-state-0 ] && [ -d /tmp/gate-planted ] \
 	|| fail "[8/9] check_install_state_named" "a link planted as root's install-state folder was not replaced by a folder"
-rm -rf /tmp/gate-planted
+rm -rf /tmp/gate-planted; rm -f /tmp/hermes-install-state-0.set-aside.*
 echo "      $out"
 echo "PASS [8/9] check_install_state_named"
 

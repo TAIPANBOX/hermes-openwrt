@@ -30,11 +30,13 @@ export HERMES_DISABLE_LAZY_INSTALLS=1
 # root's /tmp is sticky. Not an operator's choice: always set.
 _hs_uid=$(id -u)
 export HERMES_INSTALL_STATE_DIR="/tmp/hermes-install-state-$_hs_uid"
-# Root replaces anything else found under the name (a link or a folder somebody made first), so a
-# planted entry costs nothing; another user cannot, and is refused below.
+# Root moves anything else found under the name aside (a link or a folder somebody made first), so
+# a planted entry costs nothing; another user cannot, and is refused below.
 if [ "$_hs_uid" = 0 ] && { [ -L "$HERMES_INSTALL_STATE_DIR" ] \
 		|| { [ -e "$HERMES_INSTALL_STATE_DIR" ] && [ -z "$(find "$HERMES_INSTALL_STATE_DIR" -maxdepth 0 -type d -user 0 -perm 0700 2>/dev/null)" ]; }; }; then
-	rm -rf "$HERMES_INSTALL_STATE_DIR"
+	# Moved aside by one rename(2), never deleted: nothing walks into a tree someone else owns,
+	# and what it held stays in /tmp, which is RAM and cleared at the next boot.
+	mv -f "$HERMES_INSTALL_STATE_DIR" "$HERMES_INSTALL_STATE_DIR.set-aside.$$.$(date +%s)" || exit 1
 fi
 [ -e "$HERMES_INSTALL_STATE_DIR" ] || [ -L "$HERMES_INSTALL_STATE_DIR" ] || mkdir -m 0700 "$HERMES_INSTALL_STATE_DIR" 2>/dev/null
 if [ -L /tmp ] || { [ -z "$(find /tmp -maxdepth 0 -type d -user "$_hs_uid" 2>/dev/null)" ] \
