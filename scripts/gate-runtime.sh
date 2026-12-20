@@ -40,6 +40,9 @@ docker run -v "$ROOT/scripts/apk-retry.sh:/apk-retry.sh:ro" ${APK_CACHE:+-v "$AP
 . /apk-retry.sh  # apk retries a download the feed cut off; see the file
 set -eu
 mkdir -p /var/lock /var/run /var/state /etc/hermes-agent
+# A booted router's /tmp is a world-writable tmpfs with the sticky bit; this image's is a
+# plain directory only root can write in. hermes-env keeps each user's folder there.
+chmod 1777 /tmp
 apk update -q
 apk add --allow-untrusted /build/hermes-agent-[0-9]*.apk /addon/hermes-agent-telegram-*.apk /openwrt-mcp.apk >/tmp/install.log 2>&1 || { cat /tmp/install.log; exit 1; }
 # Package installation is complete; runtime proofs may reach loopback only.

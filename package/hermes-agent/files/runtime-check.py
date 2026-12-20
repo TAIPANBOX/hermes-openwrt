@@ -103,6 +103,16 @@ def main() -> int:
                 raise RuntimeConflict("upstream Authorization header conflicts with the UCI credential")
     except Exception as exc:  # noqa: BLE001 - never print upstream exceptions containing secrets
         message = str(exc) if isinstance(exc, RuntimeConflict) else type(exc).__name__
+        if not isinstance(exc, RuntimeConflict):
+            # Where it was raised and, for a missing or unreadable file, which one: a path and a
+            # code location, never a value, so an operator can act on it without a secret leaking.
+            tb = exc.__traceback__
+            while tb is not None and tb.tb_next is not None:
+                tb = tb.tb_next
+            if tb is not None:
+                message += f" at {tb.tb_frame.f_code.co_filename.rsplit('site-packages/', 1)[-1]}:{tb.tb_lineno}"
+            if isinstance(exc, OSError) and exc.filename:
+                message += f", {exc.filename}"
         sys.stderr.write(f"hermes-runtime: startup refused ({message}); operator configuration preserved\n")
         return 1
     return 0

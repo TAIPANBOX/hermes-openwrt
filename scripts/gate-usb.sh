@@ -53,6 +53,9 @@ docker run -v "$ROOT/scripts/apk-retry.sh:/apk-retry.sh:ro" ${APK_CACHE:+-v "$AP
 . /apk-retry.sh  # apk retries a download the feed cut off; see the file
 set -u
 mkdir -p /var/lock /var/run /var/state /stub /tmp/cg
+# A booted router's /tmp is a world-writable tmpfs with the sticky bit; this image's is a
+# plain directory only root can write in. hermes-env keeps each user's folder there.
+chmod 1777 /tmp
 apk add --allow-untrusted /pkg.apk /mcp.apk >/tmp/install.log 2>&1 || { tail -5 /tmp/install.log; echo "FAIL setup: the package would not install"; exit 1; }
 if [ -d /override ]; then (cd /override && find . -type f) | while read -r f; do mkdir -p "$(dirname "/${f#./}")"; cp "/override/$f" "/${f#./}"; done; fi
 chmod 0755 /usr/sbin/hermes-usb /etc/init.d/hermes-agent /usr/sbin/hermes-gateway /usr/sbin/hermes-login /usr/bin/hermes 2>/dev/null

@@ -75,6 +75,13 @@ class RuntimeTests(unittest.TestCase):
     def config(self):
         return yaml.safe_load((self.home / "config.yaml").read_text())
 
+    def upstream_logs(self):
+        # The tail of what upstream logged in the data directory, for a failure's message.
+        out = []
+        for log in sorted((self.home / "logs").glob("*.log")) if (self.home / "logs").is_dir() else []:
+            out.append(f"\n--- {log.name}\n" + "\n".join(log.read_text(errors="replace").splitlines()[-25:]))
+        return "".join(out)
+
     def test_gateway_selection(self):
         self.assertEqual(self.configure().returncode, 0)
         for platform in ("telegram", "cron"):
@@ -596,7 +603,7 @@ class RuntimeTests(unittest.TestCase):
                    HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost")
         result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
                                 check=False, capture_output=True, text=True, timeout=90)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr + self.upstream_logs())
         self.assertIn("HERMES_RUNTIME_OK", result.stdout)
         # Every call reaches the endpoint UCI names, with its model and key. Exactly one is
         # the agent's turn, with tools; from 0.21 upstream also names the session with one
