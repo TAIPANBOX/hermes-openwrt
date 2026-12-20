@@ -16,3 +16,12 @@ unset HERMES_SHARE
 # and botocore into the data directory on flash, on a Flint 2 on 2026-10-08. Not an operator's
 # choice to lift: a router has no compiler, little flash, and sometimes no route to PyPI.
 export HERMES_DISABLE_LAZY_INSTALLS=1
+
+# Since 1.0, upstream's start (pm.environments.activate_dependencies) reads
+# $HERMES_HOME/installs/<key>/facts.json, when no install-state folder is named, and puts the
+# environment it names FIRST on sys.path. $HERMES_HOME belongs to the agent's own user, so the
+# agent could plant that file and shadow the root-owned code at the next start, the owner's PIN
+# check included. A named folder is one start-up reads nothing from (upstream's contract:
+# named_install_state_dir), so naming one closes it; the folder is root's and empty, so nothing
+# the agent writes can appear in it either. Not an operator's choice: always set.
+export HERMES_INSTALL_STATE_DIR=/usr/lib/hermes-agent/install-state

@@ -121,6 +121,9 @@ cat > "$SITE/install-stamp.json" <<STAMP
 {"schemaVersion": 2, "commit": "$HERMES_COMMIT", "commitDate": null, "branch": null, "dirty": false, "builtAt": null, "baseVersion": "$HERMES_VERSION", "displayVersion": "$HERMES_VERSION", "distance": 0, "tag": "$HERMES_TAG", "source": "build", "distribution": null, "updateMechanism": "external", "payload": "bootstrap"}
 STAMP
 chmod 0644 "$SITE/install-stamp.json"
+# The install-state folder the launchers name (see files/hermes-env): root's, empty, read-only to
+# everyone else, so nothing the agent writes can appear in it.
+mkdir -p "$OUT/usr/lib/hermes-agent/install-state" && chmod 0755 "$OUT/usr/lib/hermes-agent/install-state"
 
 # Which upstream this package carries, for anyone on the router and for gate-upstream.
 cat > "$OUT/usr/lib/hermes-agent/upstream" <<UPSTREAM

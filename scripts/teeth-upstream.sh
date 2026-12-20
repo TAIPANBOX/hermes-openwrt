@@ -49,8 +49,8 @@ n=0
 fresh; sed -i.bak 's/^commit=.*/commit=0000000000000000000000000000000000000000/' "$WORK/tree/usr/lib/hermes-agent/upstream"
 expect_red check_upstream_pinned "recorded commit changed"; n=$((n + 1))
 
-fresh; grep -q '^library_fixes=..*' "$WORK/tree/usr/lib/hermes-agent/upstream" || {
-	echo "teeth-upstream: the record names no library fixes; retarget the fault" >&2; exit 1; }
+fresh; grep -q '^library_fixes=' "$WORK/tree/usr/lib/hermes-agent/upstream" || {
+	echo "teeth-upstream: the record has no library_fixes line; retarget the fault" >&2; exit 1; }
 sed -i.bak '/^library_fixes=/d' "$WORK/tree/usr/lib/hermes-agent/upstream"
 expect_red check_upstream_pinned "record without the library fixes"; n=$((n + 1))
 
@@ -62,18 +62,12 @@ fresh; meta=$(ls "$WORK/tree/$SITE"/pyyaml-*.dist-info/METADATA)
 sed -i.bak 's/^Version: .*/Version: 5.4.1/' "$meta"
 expect_red check_versions_follow_lock "pyyaml not at its locked version"; n=$((n + 1))
 
-# Pillow stands for every fixed library: 12.3.0 is the version upstream's lock names.
-fresh; meta=$(ls "$WORK/tree/$SITE"/pillow-*.dist-info/METADATA)
-grep -q '^Version: 13\.0\.0$' "$meta" || {
-	echo "teeth-upstream: pillow is not at its fixed 13.0.0; retarget the faults below" >&2; exit 1; }
-sed -i.bak 's/^Version: .*/Version: 12.3.0/' "$meta"
-expect_red check_versions_follow_lock "pillow back at its locked version"; n=$((n + 1))
-
-fresh; meta=$(ls "$WORK/tree/$SITE"/hermes_agent-*.dist-info/METADATA)
-grep -q '^Requires-Dist: Pillow==13\.0\.0$' "$meta" || {
-	echo "teeth-upstream: hermes-agent does not pin Pillow==13.0.0; retarget the fault" >&2; exit 1; }
-sed -i.bak 's/^Requires-Dist: Pillow==13\.0\.0$/Requires-Dist: Pillow==12.3.0/' "$meta"
-expect_red check_versions_follow_lock "hermes-agent still pins Pillow 12.3.0"; n=$((n + 1))
+# Since 1.0 the version comes from the install stamp, which must name the pinned commit.
+fresh; st="$WORK/tree/$SITE/install-stamp.json"
+grep -q '"commit": "[0-9a-f]\{40\}"' "$st" || {
+	echo "teeth-upstream: install-stamp.json names no commit; retarget the fault" >&2; exit 1; }
+sed -i.bak 's/"commit": "[0-9a-f]\{40\}"/"commit": "1111111111111111111111111111111111111111"/' "$st"
+expect_red check_version_is_upstream "the install stamp names another commit"; n=$((n + 1))
 
 fresh; mkdir -p "$WORK/tree/$SITE/nemo_relay" "$WORK/tree/$SITE/nemo_relay-0.8.3.dist-info"
 printf 'Metadata-Version: 2.1\nName: nemo-relay\nVersion: 0.8.3\n' > "$WORK/tree/$SITE/nemo_relay-0.8.3.dist-info/METADATA"
@@ -94,10 +88,21 @@ expect_red check_assets_resolve "env fragment forgets the locales"; n=$((n + 1))
 fresh; rm -f "$WORK/tree/$SITE/plugins/platforms/telegram"/plugin.y*ml
 expect_red check_platform_plugins_ship "Telegram plugin manifest missing"; n=$((n + 1))
 
+fresh; grep -q '^export HERMES_INSTALL_STATE_DIR=' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
+	echo "teeth-upstream: hermes-env names no install-state folder; retarget the fault" >&2; exit 1; }
+sed -i.bak '/^export HERMES_INSTALL_STATE_DIR=/d' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
+expect_red check_install_state_named "the launcher forgets the install-state folder"; n=$((n + 1))
+
+fresh; sed -i.bak '/HERMES_INSTALL_STATE_DIR=/d' "$WORK/tree/etc/init.d/hermes-agent"
+expect_red check_install_state_named "the service forgets the install-state folder"; n=$((n + 1))
+
+fresh; chmod 0777 "$WORK/tree/usr/lib/hermes-agent/install-state"
+expect_red check_install_state_named "the install-state folder is writable by anyone"; n=$((n + 1))
+
 # The untouched tree passes: faults that fail a gate which fails anyway prove nothing.
 fresh
 run_gate || { cat "$WORK/out"; echo "teeth-upstream: the untouched tree fails the gate" >&2; exit 1; }
-grep -q '^gate-upstream: all 7 checks passed' "$WORK/out" || { cat "$WORK/out"; exit 1; }
+grep -q '^gate-upstream: all 8 checks passed' "$WORK/out" || { cat "$WORK/out"; exit 1; }
 echo "teeth ok: the untouched tree passes"
 
 # And a missing subject is "measured nothing", never a pass.
@@ -107,4 +112,4 @@ fi
 grep -q 'measured nothing' "$WORK/out" || { cat "$WORK/out"; exit 1; }
 echo "teeth ok: a missing tree is measured nothing"
 
-echo "teeth-upstream: $n faults on 7 checks"
+echo "teeth-upstream: $n faults on 8 checks"

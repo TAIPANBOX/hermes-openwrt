@@ -18,6 +18,8 @@ def main() -> int:
                  "TELEGRAM_BOT_TOKEN", "OPENWRT_MCP_TOKEN",
                  "TELEGRAM_ALLOWED_USERS", "TELEGRAM_ALLOW_ALL_USERS", "TELEGRAM_HOME_CHANNEL",
                  "HERMES_DISABLE_LAZY_INSTALLS",
+                 # Names the folder start-up reads nothing from (see hermes-env).
+                 "HERMES_INSTALL_STATE_DIR",
                  # Upstream's API server starts on API_SERVER_KEY alone; the console's questions are
                  # the init's to turn on (hermes.api), and the wrapper sets these only after this
                  # check, so a .env naming any of them refuses the start.
