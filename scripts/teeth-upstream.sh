@@ -98,8 +98,10 @@ fresh; grep -q 'perm 0700' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
 sed -i.bak 's/mkdir -m 0700/mkdir -m 0777/; s/-perm 0700/-perm 0777/' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
 expect_red check_install_state_named "the install-state folder made writable by anyone"; n=$((n + 1))
 
-fresh; sed -i.bak 's/	exit 1$/	:/' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
-expect_red check_install_state_named "hermes-env takes a planted link"; n=$((n + 1))
+fresh; grep -q '	rm -rf "$HERMES_INSTALL_STATE_DIR"$' "$WORK/tree/usr/lib/hermes-agent/hermes-env" || {
+	echo "teeth-upstream: hermes-env no longer replaces a planted entry; retarget the fault" >&2; exit 1; }
+sed -i.bak 's/	rm -rf "$HERMES_INSTALL_STATE_DIR"$/	:/; s/	exit 1$/	:/' "$WORK/tree/usr/lib/hermes-agent/hermes-env"
+expect_red check_install_state_named "hermes-env keeps and takes a planted link"; n=$((n + 1))
 
 fresh; printf 'def f():\n    match x:\n        case 1 if:\n            pass\n' > "$WORK/tree/$SITE/tools/zz_teeth_syntax.py"
 expect_red check_code_compiles_and_imports "an upstream module that does not compile"; n=$((n + 1))

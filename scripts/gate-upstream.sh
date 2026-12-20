@@ -267,13 +267,13 @@ pt = state.parent.lstat()
 assert stat.S_ISDIR(pt.st_mode) and (pt.st_uid == os.getuid() or (pt.st_uid == 0 and pt.st_mode & stat.S_ISVTX)), f"{state.parent} is shared and not sticky"
 print(state)' 2>&1) || { echo "$out" | tail -5; fail "[8/9] check_install_state_named" "see above"; }
 grep -q '^\. /usr/lib/hermes-agent/hermes-env' /usr/bin/hermes || fail "[8/9] check_install_state_named" "the launcher does not source hermes-env"
-# A folder planted where this user's belongs (a link to anywhere) refuses the start.
-rm -rf /tmp/hermes-install-state-0 && ln -s /srv /tmp/hermes-install-state-0
-if ( . /usr/lib/hermes-agent/hermes-env ) 2>/dev/null; then
-	rm -f /tmp/hermes-install-state-0
-	fail "[8/9] check_install_state_named" "a link planted as the install-state folder was taken"
-fi
-rm -f /tmp/hermes-install-state-0
+# A link planted where root's folder belongs is replaced by a folder of root's own, and what it
+# pointed at is left alone.
+rm -rf /tmp/hermes-install-state-0 && mkdir -p /tmp/gate-planted && ln -s /tmp/gate-planted /tmp/hermes-install-state-0
+( . /usr/lib/hermes-agent/hermes-env ) >/dev/null 2>&1 || fail "[8/9] check_install_state_named" "a planted link refused root's start instead of being replaced"
+[ ! -L /tmp/hermes-install-state-0 ] && [ -d /tmp/hermes-install-state-0 ] && [ -d /tmp/gate-planted ] \
+	|| fail "[8/9] check_install_state_named" "a link planted as root's install-state folder was not replaced by a folder"
+rm -rf /tmp/gate-planted
 echo "      $out"
 echo "PASS [8/9] check_install_state_named"
 
