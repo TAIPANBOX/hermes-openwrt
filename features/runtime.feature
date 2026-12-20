@@ -992,3 +992,28 @@ Feature: What is set on the router is what the gateway runs with
     When upstream builds the environment of a command the agent runs
     Then API_SERVER_KEY is not in it
     # -> check_agent_terminal_is_not_handed_the_console_key
+
+  Scenario: a model endpoint that never answers does not hold a scheduled job for hours
+    Given a model endpoint that takes the connection and never answers, and the default request limit
+    When a turn runs
+    Then it ends within minutes instead of waiting for the network or climbing a recovery ladder, the endpoint is asked a handful of times at most, and the job is reported as failed
+    And a request limit outside 5 to 600 seconds refuses the start and leaves the configuration as it was
+    # -> check_a_turn_on_a_silent_endpoint_ends_and_says_so
+
+  Scenario: a model that refuses a reasoning setting is never sent one
+    Given gpt-4o-mini behind an endpoint that answers 400 to any request carrying a reasoning setting, and reasoning left at auto
+    When a turn runs
+    Then no request carries a reasoning setting, the first included, and the turn answers
+    # -> check_a_model_that_refuses_reasoning_is_never_asked_for_it
+
+  Scenario: the owner chooses whether the model reasons
+    Given hermes.main.reasoning set to a level, then to off, then back to auto
+    When the bridge writes the configuration each time
+    Then a level is asked on every request, off marks the model as taking none, auto takes back what the others wrote, and any other value refuses the start
+    # -> check_reasoning_follows_uci
+
+  Scenario: a router upgraded from 0.21.5-r29 keeps what it wrote
+    Given a data directory written by 0.21.5-r29, with the operator's own prompt
+    When the 1.0 package starts, a turn runs, and upstream's own configuration migration runs
+    Then the turn answers, and the prompt, the turn limit and the router's model entry are all still there
+    # -> check_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote

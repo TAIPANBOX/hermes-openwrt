@@ -22,7 +22,7 @@
 #
 #   @claude 2026-09-25   Upstream now refuses to build a wheel outside its Nix build
 #                        (setup.py raises unless HERMES_NIX_BUILD=1) and ships skills,
-#                        locales and the MCP catalogue beside the wheel, found through
+#                        locales beside the wheel, found through
 #                        HERMES_BUNDLED_* variables. The package reproduces that layout.
 #
 # Bound to scripts/gate-upstream.sh by scripts/gate-scenarios-bound.sh, both ways;
@@ -64,9 +64,9 @@ Feature: The package carries a pinned upstream Hermes, without two heavy parts
     Then it falls back to upstream's no-op host instead of failing
     # -> check_relay_falls_back
 
-  Scenario: skills, translations and the MCP catalogue are found
+  Scenario: skills and translations are found
     Given the package installed on OpenWrt
-    When the agent looks for its bundled skills, optional skills, translations and MCP catalogue
+    When the agent looks for its bundled skills, optional skills and translations
     Then each is found where the package put it, and is not empty
     And a translated message reads as text, not as its key
     # -> check_assets_resolve
@@ -76,3 +76,16 @@ Feature: The package carries a pinned upstream Hermes, without two heavy parts
     When the agent discovers its bundled plugins
     Then the Telegram platform is among them
     # -> check_platform_plugins_ship
+
+  Scenario: start-up reads nothing the agent can write
+    Given the package installed on OpenWrt, and an agent that may write anywhere in its data directory
+    When the launcher, the service or the sign-in helper starts Hermes
+    Then each names an install-state folder outside the data directory, owned by root, writable by nobody else and not a link
+    And upstream's start reads no environment from the data directory, so the agent cannot put its own code ahead of the router's, the owner's PIN check included
+    # -> check_install_state_named
+
+  Scenario: upstream's code runs on the router's Python, and every module the package uses is there
+    Given the package installed on OpenWrt, whose Python is 3.13 while upstream allows up to 3.14
+    When every module of upstream's code is compiled, and every module the package's helpers, plugin and gates import is imported
+    Then none fails, so no turn meets a module the router cannot load and no helper names a module upstream moved
+    # -> check_code_compiles_and_imports

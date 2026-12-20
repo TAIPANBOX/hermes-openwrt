@@ -280,9 +280,9 @@ for keys before you paste it. Security problems go to [SECURITY.md](SECURITY.md)
 
 ## How it is built and checked
 
-Hermes 0.21.5 is assembled inside the OpenWrt release it targets, from one pinned upstream commit,
-and the feed is signed on a workstation, never in CI. It stays on 0.21.5 because later releases need
-Python 3.14 and OpenWrt 25.12 ships 3.13. CI installs the packages into OpenWrt's own rootfs and
+Hermes 1.0.8 is assembled inside the OpenWrt release it targets, from one pinned upstream commit,
+and the feed is signed on a workstation, never in CI. Upstream marks much of 1.0 for Python 3.14,
+and the build installs it on the Python 3.13 that OpenWrt 25.12 ships. CI installs the packages into OpenWrt's own rootfs and
 checks them there, and teeth scripts plant faults to prove each check catches them:
 [docs/build.md](docs/build.md), [docs/checks.md](docs/checks.md), [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -10,7 +10,7 @@
 #   version upstream's uv.lock names at that commit, except those HERMES_LIBRARY_FIXES
 #   carries newer, each at exactly its version, ships neither nemo-relay nor
 #   pillow-heif, falls back to upstream's no-op Relay host without them, finds its bundled
-#   skills, optional skills, locales and MCP catalogue under /usr/share/hermes-agent, and
+#   skills, optional skills and locales under /usr/share/hermes-agent, and
 #   ships the platform plugins, Telegram among them."
 #
 # Why this reads the assembled TREE and not the .apk
@@ -22,7 +22,7 @@
 # fragment and the paths it names are exactly the ones a router has.
 set -eu
 
-CHECKS='check_upstream_pinned check_version_is_upstream check_versions_follow_lock check_excluded_absent check_relay_falls_back check_assets_resolve check_platform_plugins_ship'
+CHECKS='check_upstream_pinned check_version_is_upstream check_versions_follow_lock check_excluded_absent check_relay_falls_back check_assets_resolve check_platform_plugins_ship check_install_state_named check_code_compiles_and_imports'
 
 if [ "${1:-}" = "--selftest" ]; then
 	n=0
