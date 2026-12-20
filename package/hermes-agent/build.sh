@@ -88,7 +88,8 @@ mkdir -p "$SITE" "$OUT/usr/bin" "$OUT/usr/sbin" "$OUT/etc/init.d" "$OUT/etc/conf
 UP=/tmp/hermes-upstream
 rm -rf "$UP"
 WHEEL=$(python3 "$UPSTREAM_SRC/resolve.py" build "$UPSTREAM_ARCHIVE" "$UP")
-python3 "$UPSTREAM_SRC/resolve.py" closure "$UP" "$EXTRAS" > "$UP/closure.txt"
+# shellcheck disable=SC2086 # a space-separated list of requirements, by design
+python3 "$UPSTREAM_SRC/resolve.py" closure "$UP" "$EXTRAS" $HERMES_PACKAGE_REQS > "$UP/closure.txt"
 
 # --only-binary=:all: turns "no wheel for this target" into a build failure rather than
 # a source build that would need a compiler the router image does not have. --no-deps

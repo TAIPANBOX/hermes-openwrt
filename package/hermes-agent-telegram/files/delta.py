@@ -54,8 +54,10 @@ def main() -> int:
     pin = run("pin", workdir, "python-telegram-bot", "messaging").strip()
     print(f"delta.py: upstream pins {pin}", file=sys.stderr)
 
-    base = resolve(workdir, extras)
-    full = resolve(workdir, extras, pin)
+    # The base package's own additions (upstream.env HERMES_PACKAGE_REQS) are part of its tree.
+    own = os.environ.get("HERMES_PACKAGE_REQS", "").split()
+    base = resolve(workdir, extras, *own)
+    full = resolve(workdir, extras, *own, pin)
 
     changed = sorted(k for k in set(full) & set(base) if full[k] != base[k])
     if changed:
