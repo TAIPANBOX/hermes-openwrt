@@ -38,7 +38,9 @@ hermes_install_state_for() {
 			&& [ -z "$(find "$_hs_dir" -maxdepth 0 -type d -user "$_hs_id" -perm 0700 2>/dev/null)" ]; }; then
 		_hs_aside=$(mktemp -d /tmp/hermes-set-aside.XXXXXX) && mv -f "$_hs_dir" "$_hs_aside/" || return 1
 	fi
-	[ -e "$_hs_dir" ] || { mkdir -m 0700 "$_hs_dir" && chown "$1" "$_hs_dir"; } || return 1
+	[ -e "$_hs_dir" ] || [ -L "$_hs_dir" ] || { mkdir -m 0700 "$_hs_dir" && chown "$1" "$_hs_dir"; } || return 1
+	# Checked again after the create: an entry planted between the move and here refuses, never is used.
+	[ ! -L "$_hs_dir" ] && [ -n "$(find "$_hs_dir" -maxdepth 0 -type d -user "$_hs_id" -perm 0700 2>/dev/null)" ] || return 1
 	echo "$_hs_dir"
 }
 _hs_uid=$(id -u)
