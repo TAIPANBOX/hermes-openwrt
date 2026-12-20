@@ -302,7 +302,7 @@ mutants = [
      '= "$(id -u hermes 2>/dev/null)" ]; then\n\t\t# The agent', '!= "$(id -u hermes 2>/dev/null)" ]; then\n\t\t# The agent',
      'test_launcher_runs_as_the_user_who_owns_the_data_directory'),
     ('the sign-in runs as root', 'hermes-login',
-     '\t\t/usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"', '\t\t"$@"',
+     '\t\tHERMES_INSTALL_STATE_DIR="$state" /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"', '\t\t"$@"',
      'test_login_helper_signs_out'),
     ('the read grants include a whole object', 'hermes-agent.init',
      "MCP_READ_UBUS='system.board system.info ", "MCP_READ_UBUS='system.* ",
