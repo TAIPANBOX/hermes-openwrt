@@ -54,7 +54,7 @@ as_agent() {
 		state="/tmp/hermes-install-state-$(id -u hermes)"
 		[ ! -L "$state" ] && [ -n "$(find "$state" -maxdepth 0 -type d -user hermes -perm 0700 2>/dev/null)" ] || {
 			# Moved aside by one rename(2), never deleted as root (see hermes-env).
-			{ [ ! -e "$state" ] && [ ! -L "$state" ] || mv -f "$state" "$state.set-aside.$$.$(date +%s)"; } \
+			{ [ ! -e "$state" ] && [ ! -L "$state" ] || { aside=$(mktemp -d /tmp/hermes-set-aside.XXXXXX) && mv -f "$state" "$aside/"; }; } \
 				&& mkdir -m 0700 "$state" && chown hermes:hermes "$state"
 		} || { echo "hermes-login: cannot make $state" >&2; exit 1; }
 		HERMES_INSTALL_STATE_DIR="$state" /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"

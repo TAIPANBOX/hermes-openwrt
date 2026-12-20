@@ -36,7 +36,9 @@ if [ "$_hs_uid" = 0 ] && { [ -L "$HERMES_INSTALL_STATE_DIR" ] \
 		|| { [ -e "$HERMES_INSTALL_STATE_DIR" ] && [ -z "$(find "$HERMES_INSTALL_STATE_DIR" -maxdepth 0 -type d -user 0 -perm 0700 2>/dev/null)" ]; }; }; then
 	# Moved aside by one rename(2), never deleted: nothing walks into a tree someone else owns,
 	# and what it held stays in /tmp, which is RAM and cleared at the next boot.
-	mv -f "$HERMES_INSTALL_STATE_DIR" "$HERMES_INSTALL_STATE_DIR.set-aside.$$.$(date +%s)" || exit 1
+	# Into a fresh folder mktemp makes (root's, 0700, a name nobody could plant first).
+	_hs_aside=$(mktemp -d /tmp/hermes-set-aside.XXXXXX) && mv -f "$HERMES_INSTALL_STATE_DIR" "$_hs_aside/" || exit 1
+	unset _hs_aside
 fi
 [ -e "$HERMES_INSTALL_STATE_DIR" ] || [ -L "$HERMES_INSTALL_STATE_DIR" ] || mkdir -m 0700 "$HERMES_INSTALL_STATE_DIR" 2>/dev/null
 if [ -L /tmp ] || { [ -z "$(find /tmp -maxdepth 0 -type d -user "$_hs_uid" 2>/dev/null)" ] \
