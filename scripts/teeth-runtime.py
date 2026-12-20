@@ -299,7 +299,7 @@ mutants = [
      '[ -z "${HERMES_OPENWRT_AS_ROOT:-}" ]', 'true',
      'test_launcher_runs_as_the_user_who_owns_the_data_directory'),
     ('the launcher drops whoever owns the directory', 'hermes-launcher',
-     '= "$(id -u hermes 2>/dev/null)" ]; then\n\t\tPYTHONPATH', '!= "$(id -u hermes 2>/dev/null)" ]; then\n\t\tPYTHONPATH',
+     '= "$(id -u hermes 2>/dev/null)" ]; then\n\t\t# The agent', '!= "$(id -u hermes 2>/dev/null)" ]; then\n\t\t# The agent',
      'test_launcher_runs_as_the_user_who_owns_the_data_directory'),
     ('the sign-in runs as root', 'hermes-login',
      '\t\t/usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"', '\t\t"$@"',
