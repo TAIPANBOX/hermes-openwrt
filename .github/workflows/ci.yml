@@ -219,6 +219,12 @@ jobs:
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite) && matrix.suite == 'core'
         run: ./scripts/gate-apk-owner.sh && ./scripts/teeth-apk-owner.sh
 
+      # The feed is served from git and GitHub refuses a file over 100 MiB; 1.0.8-r1 reached it and
+      # was refused at publish. Read here, so the next upstream jump stops the build instead.
+      - name: every package fits the feed's file limit
+        if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite) && matrix.suite == 'core'
+        run: ./scripts/gate-apk-size.sh && ./scripts/teeth-apk-size.sh
+
       - name: it installs, runs, and keeps the key out of sight
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite) && matrix.suite == 'core'
         run: ARCH=${{ matrix.arch }} ./scripts/gate-package.sh
