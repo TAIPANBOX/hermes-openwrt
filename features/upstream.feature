@@ -66,8 +66,9 @@ Feature: The package carries a pinned upstream Hermes, without two heavy parts
 
   Scenario: skills and translations are found
     Given the package installed on OpenWrt
-    When the agent looks for its bundled skills, optional skills and translations
+    When the agent looks for its bundled skills and translations
     Then each is found where the package put it, and is not empty
+    And only the English and Ukrainian translations ship, and no optional skills
     And a translated message reads as text, not as its key
     # -> check_assets_resolve
 

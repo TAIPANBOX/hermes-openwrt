@@ -61,6 +61,16 @@ fresh; mkdir -p "$WORK/tree/$SITE/nemo_relay" "$WORK/tree/$SITE/nemo_relay-1.0.0
 printf 'Metadata-Version: 2.1\nName: nemo-relay\nVersion: 1.0.0\n' > "$WORK/tree/$SITE/nemo_relay-1.0.0.dist-info/METADATA"
 expect_red check_excluded_absent "nemo-relay back in the package"; n=$((n + 1))
 
+fresh; mkdir -p "$WORK/tree/$SITE/browser_harness"
+expect_red check_excluded_absent "browser-harness back in the package"; n=$((n + 1))
+
+fresh; mkdir -p "$WORK/tree/usr/share/hermes-agent/optional-skills/creative"
+echo x > "$WORK/tree/usr/share/hermes-agent/optional-skills/creative/SKILL.md"
+expect_red check_assets_resolve "optional skills back in the package"; n=$((n + 1))
+
+fresh; cp "$WORK/tree/usr/share/hermes-agent/locales/en.yaml" "$WORK/tree/usr/share/hermes-agent/locales/de.yaml"
+expect_red check_assets_resolve "a third locale in the package"; n=$((n + 1))
+
 fresh; f="$WORK/tree/$SITE/agent/relay_runtime.py"
 grep -q 'host = NoopRelayRuntime(profile_key=key, reason=str(exc))' "$f" || {
 	echo "teeth-upstream: the fallback line moved in relay_runtime.py; retarget fault 5" >&2; exit 1; }

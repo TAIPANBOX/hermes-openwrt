@@ -362,13 +362,19 @@ any other `RELEASE`, and the next publish drops `24.10/` from the feed.
     `resolve.py` builds it as that derivation does (`HERMES_NIX_BUILD=1`), constrains every
     library to upstream's `uv.lock` at that commit, and walks the dependency graph without
     entering an excluded name; an exclusion upstream no longer resolves stops the build.
-    The Telegram delta is computed through the same resolution. Skills, optional skills
-    and locales ship under `/usr/share/hermes-agent` and are found
+    The Telegram delta is computed through the same resolution. Skills and the English and
+    Ukrainian locales ship under `/usr/share/hermes-agent` and are found
     through upstream's `HERMES_BUNDLED_*` variables, set in `/usr/lib/hermes-agent/hermes-env`
     for the launcher and `hermes-login`; `HERMES_MANAGED` is deliberately not set, since
     upstream then blocks its own config writes. The package records its upstream in
     `/usr/lib/hermes-agent/upstream` (gate: `scripts/gate-upstream.sh`, teeth:
     `scripts/teeth-upstream.sh`).
+    `@claude 2026-12-21`: at Hermes 1.0.8 the apk reached 100.74 MB and GitHub refuses a file
+    over 100 MiB on the gh-pages feed, so the package also leaves out `browser-harness` (the
+    browser toolsets' driver, whose toolsets the router selection removes; upstream imports it
+    inside functions only), upstream's `optional-skills` (every reader checks the folder exists;
+    `hermes skills install official/...` then fetches from upstream) and every locale but
+    `en.yaml` and `uk.yaml`. The gate holds all three.
     `@decided 2026-10-28`: the package takes the security updates of its libraries while it stays
     on Hermes 0.21.5, since every later Hermes release supports Python 3.14 only and OpenWrt 25.12
     ships 3.13. `@claude` 2026-10-28, how (0.21.5-r19, Telegram add-on r2): `HERMES_LIBRARY_FIXES` in

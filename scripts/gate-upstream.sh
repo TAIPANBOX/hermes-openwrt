@@ -1,6 +1,6 @@
 #!/bin/sh
 # gate-upstream.sh -- the package carries the pinned upstream Hermes, as upstream locks it,
-# without the two parts the router package leaves out, and with everything upstream ships
+# without the parts the router package leaves out, and with everything upstream ships
 # beside the wheel found where the package put it.
 #
 # Invariant (CLAUDE.md 17):
@@ -10,7 +10,8 @@
 #   version upstream's uv.lock names at that commit, except those HERMES_LIBRARY_FIXES
 #   carries newer, each at exactly its version, ships neither nemo-relay nor
 #   pillow-heif, falls back to upstream's no-op Relay host without them, finds its bundled
-#   skills, optional skills and locales under /usr/share/hermes-agent, and
+#   skills and its English and Ukrainian locales under /usr/share/hermes-agent, carries no
+#   optional skills and no browser driver, and
 #   ships the platform plugins, Telegram among them."
 #
 # Why this reads the assembled TREE and not the .apk
@@ -174,7 +175,7 @@ for name in $HERMES_EXCLUDE; do
 		&& fail "[4/9] check_excluded_absent" "$name is in the package"
 done
 # And nothing still declares a dependency the package does not satisfy, apart from the
-# two left out: an exclusion that dragged a third package's requirement down with it
+# packages left out: an exclusion that dragged a third package's requirement down with it
 # would show here, not at import time on a router.
 python3 - "$SITE" "$HERMES_EXCLUDE" <<'PY' || fail "[4/9] check_excluded_absent" "see above"
 import re, sys
@@ -202,7 +203,7 @@ gone = {canon(e) for e in excluded}
 missing_core = sorted(d for d in declared - have - gone
                       if d not in {"tzdata", "pywinpty", "pywin32", "concurrent-log-handler"})
 if missing_core:
-    print("      core dependencies missing beyond the two left out:", " ".join(missing_core)); sys.exit(1)
+    print("      core dependencies missing beyond those left out:", " ".join(missing_core)); sys.exit(1)
 if not gone <= declared:
     print("      the left-out names are not upstream core dependencies any more:", " ".join(sorted(gone - declared))); sys.exit(1)
 PY
@@ -216,13 +217,17 @@ assert isinstance(h, NoopRelayRuntime), type(h)' 2>&1) || { echo "$out" | tail -
 echo "$out" | tail -1 | grep -qx NoopRelayRuntime || { echo "$out"; fail "[5/9] check_relay_falls_back" "unexpected host"; }
 echo "PASS [5/9] check_relay_falls_back"
 
-# ---- 6. skills, optional skills, locales ----
+# ---- 6. skills and locales, and no optional skills ----
 out=$(hpy 'from pathlib import Path
 from hermes_constants import get_bundled_skills_dir, get_optional_skills_dir
 from agent import i18n
 share = Path("/usr/share/hermes-agent")
-for name, path in (("skills", get_bundled_skills_dir()), ("optional-skills", get_optional_skills_dir()),
-                   ("locales", i18n._locales_dir())):
+opt = Path(get_optional_skills_dir())
+assert opt == share / "optional-skills", f"optional-skills resolves to {opt}"
+assert not opt.exists(), f"optional-skills ships at {opt}; the package leaves it out for size"
+langs = sorted(p.name for p in (share / "locales").iterdir())
+assert langs == ["en.yaml", "uk.yaml"], f"locales ship {langs}, not exactly en.yaml and uk.yaml"
+for name, path in (("skills", get_bundled_skills_dir()), ("locales", i18n._locales_dir())):
     assert Path(path) == share / name, f"{name} resolves to {path}, not {share / name}"
     assert any(Path(path).iterdir()), f"{name} at {path} is empty"
     print(name, path)
