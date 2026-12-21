@@ -10,7 +10,7 @@ routers.
 
 [![ci](https://github.com/TAIPANBOX/hermes-openwrt/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/hermes-openwrt/actions/workflows/ci.yml)
 ![OpenWrt 25.12](https://img.shields.io/badge/OpenWrt-25.12-2dd4bf)
-![Hermes 0.21.5 on Python 3.13](https://img.shields.io/badge/Hermes%200.21.5-Python%203.13-4493f8)
+![Hermes 1.0.8 on Python 3.13](https://img.shields.io/badge/Hermes%201.0.8-Python%203.13-4493f8)
 ![signed feed](https://img.shields.io/badge/feed-signed-3fb950)
 ![license MIT](https://img.shields.io/badge/license-MIT-9aa7b8)
 
@@ -19,8 +19,11 @@ routers.
 ![The agent runs on the router, the model runs elsewhere, and the router itself is reached through a narrow audited window](docs/hero.svg)
 
 **Current release** ([taipanbox.github.io/hermes-openwrt](https://taipanbox.github.io/hermes-openwrt/)):
-`hermes-agent` 0.21.5-r28, `openwrt-mcp` 0.5.0.11-r1, `luci-app-hermes` 0.21.5-r8,
-`hermes-agent-telegram` 0.21.5-r2. r28 lets [netryx](https://github.com/TAIPANBOX/netryx), the traffic
+`hermes-agent` 1.0.8-r1, `openwrt-mcp` 0.5.0.12-r1, `luci-app-hermes` 0.21.5-r8,
+`hermes-agent-telegram` 1.0.8-r1. 1.0.8-r1 moves the agent to Hermes 1.0.8: a model endpoint that never
+answers no longer holds a scheduled job for an hour (one request is limited by `request_timeout`, default
+120 s), a model that refuses a reasoning setting is never sent one, and `hermes chat` from a shell gets
+the router's own toolset selection ([Upgrading from 0.21.5](#upgrading-from-0215)). To stay under GitHub's 100 MiB feed file limit it leaves out the browser driver, upstream's optional skills and every translation but English and Ukrainian. Since 0.21.5-r28 the package lets [netryx](https://github.com/TAIPANBOX/netryx), the traffic
 console on the same router, ask the agent what a stretch of traffic was, and such a question can only read
 the router ([questions from netryx](#questions-from-netryx-the-console-on-the-router)). r27 made
 Anthropic's own API work as the main model, with a Console key (`sk-ant-usr-`) sent as an API key, and let
@@ -31,7 +34,7 @@ Telegram bot of its own: the Security page sets it up in about two minutes, and 
 then never pass through the agent ([approval.md](docs/approval.md)). openwrt-mcp's part that the agent
 talks to runs with no root and no capability, and its part that holds root does not listen. The previous
 release stays installable, signed with the same key, from the tag
-[`feed-0.21.5-r27`](https://github.com/TAIPANBOX/hermes-openwrt/tree/feed-0.21.5-r27). It can take its
+[`feed-0.21.5-r28`](https://github.com/TAIPANBOX/hermes-openwrt/tree/feed-0.21.5-r28). It can take its
 model from [a computer in your house](#a-model-on-a-computer-in-your-house) through llm-gateway, and it
 carries the security updates of eleven libraries under Hermes. A router set up before 2026-10-22 runs the
 `wget` line of [step 1](#install) once more: the feed has a new signing key since then.
