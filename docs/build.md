@@ -31,14 +31,17 @@ build, so the package is built the way that Nix build does it:
   PyPI serves that day, except the few with security advisories published after it: those
   ship at the version upstream's own lock moved to later, still on the router's Python 3.13
   (`HERMES_LIBRARY_FIXES` in the same file; none at 1.0.8, whose lock already carries them);
-- skills, optional skills and translations beside the wheel, under
+- skills and the English and Ukrainian translations beside the wheel, under
   `/usr/share/hermes-agent`, found through the same `HERMES_BUNDLED_*` variables upstream's
   Nix wrapper sets.
 
 Two upstream dependencies are left out, about 49 MB of an unpacked 278 MB: NVIDIA's Relay
 runtime (`nemo-relay`), for which upstream falls back to a no-op host, and the HEIC/AVIF
 image decoder (`pillow-heif`), which upstream imports only if it is there. Everything else
-upstream depends on ships. The router records what it carries in
+upstream depends on ships, apart from the browser toolsets' driver (`browser-harness`),
+since the router selection removes every browser toolset. Upstream's optional skills and its
+other translations stay out as well, because GitHub refuses a feed file over 100 MiB and the
+1.0.8 package reached 100.74 MB with them. The router records what it carries in
 `/usr/lib/hermes-agent/upstream`, and `gate-upstream.sh` checks all of it.
 
 ## The signed feed

@@ -107,9 +107,17 @@ python3 -m pip install \
 # Node builds for the dashboard and the terminal UI, neither of which a router runs.
 SHARE="$OUT/usr/share/hermes-agent"
 mkdir -p "$SHARE"
-for d in skills optional-skills locales; do
+for d in skills locales; do
 	[ -d "$UP/src/$d" ] || { echo "build.sh: upstream archive has no $d/" >&2; exit 1; }
 	cp -R "$UP/src/$d" "$SHARE/$d"
+done
+# Size: GitHub refuses a file over 100 MiB and the feed is served from git. optional-skills
+# stay out (4 MB compressed): every reader checks the folder exists, and `hermes skills install
+# official/...` then fetches the skill from upstream instead. Of the translations only English
+# and Ukrainian stay; the agent reads en.yaml for any language it has no file for.
+for f in "$SHARE/locales"/* "$SHARE/locales"/.[!.]*; do
+	[ -e "$f" ] || continue
+	case "${f##*/}" in en.yaml|uk.yaml) ;; *) rm -rf "$f" ;; esac
 done
 find "$SHARE" -type d \( -name __pycache__ -o -name index-cache \) -exec rm -rf {} + 2>/dev/null || true
 cp "$SRC/files/hermes-env" "$OUT/usr/lib/hermes-agent/hermes-env" && chmod 0644 "$OUT/usr/lib/hermes-agent/hermes-env"
