@@ -91,6 +91,9 @@ SITE=/usr/lib/hermes-agent/site-packages
 TOKEN='123456789:AAHgateCanaryTokenNotRealAAHgateCanary'
 
 mkdir -p /var/lock /var/run /var/state
+# A booted router's /tmp is a world-writable tmpfs with the sticky bit; this image's is a
+# plain directory only root can write in. hermes-env keeps each user's folder there.
+chmod 1777 /tmp
 apk update -q
 apk add --allow-untrusted /base.apk /mcp.apk >/tmp/add.log 2>&1 || { cat /tmp/add.log; fail "setup" "the base package would not install"; }
 

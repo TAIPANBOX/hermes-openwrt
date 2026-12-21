@@ -749,9 +749,10 @@ def _read_ubus():
 
 
 def _is_scheduled(ctx: dict) -> bool:
-    """Whether this tool call belongs to a scheduled job. Upstream marks a cron run in three
-    places, and any one of them is enough: the HERMES_CRON_SESSION context variable the scheduler
-    binds for the run, a session id of the form cron_<job>_<time>, and a task id of cron:<job>:..."""
+    """Whether this tool call belongs to a scheduled job. Upstream binds the HERMES_CRON_SESSION
+    context variable for the run and gives it a task id of cron:<job>:..., and either is enough;
+    a session id of the form cron_<job>_<time> is a third sign where upstream still uses it (from
+    1.0 a job the gateway runs carries the owner's execution id as its session id instead)."""
     try:
         from gateway.session_context import get_session_env
         if str(get_session_env("HERMES_CRON_SESSION", "") or "").strip().lower() in ("1", "true", "yes"):
@@ -769,7 +770,7 @@ def _resolve(tool_name: str, args):
     name, arguments = tool_name, args if isinstance(args, dict) else {}
     if name == _BRIDGE:
         try:
-            from tools.tool_search import resolve_underlying_call
+            from tools.deferral import resolve_underlying_call
             name, arguments, err = resolve_underlying_call(arguments)
             if err or not name:
                 return None

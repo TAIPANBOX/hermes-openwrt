@@ -6,6 +6,8 @@
 import hashlib
 import importlib.util
 import json
+import signal
+import socket
 import os
 import pwd
 import random
@@ -40,11 +42,39 @@ def gateway_json(stdout):
     return json.loads("\n".join(line for line in stdout.splitlines() if not line.startswith("jail: ")))
 
 
+def stop_runtimes_of(home):
+    """Ends every process whose HERMES_HOME is `home` (the runtime 1.0 starts) and waits for it."""
+    pids = []
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit() or int(proc.name) == os.getpid():
+            continue
+        try:
+            env = (proc / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if ("HERMES_HOME=%s" % home).encode() in env:
+            pids.append(int(proc.name))
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    deadline = time.monotonic() + 10
+    while pids and time.monotonic() < deadline:
+        pids = [pid for pid in pids if Path("/proc/%d" % pid).exists()
+                and "Z" not in (Path("/proc/%d/stat" % pid).read_text(errors="replace").split(") ")[-1][:1])]
+        time.sleep(0.1)
+
+
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
+        # From 1.0 every chat and one-shot runs in a gateway runtime: with none running for the data
+        # directory, `hermes -z` starts one that outlives it by ten idle minutes. Registered after the
+        # directory's own cleanup, so it runs first.
+        self.addCleanup(stop_runtimes_of, self.home)
         # The data directory belongs to the user the agent runs as (owner is the default
         # profile), as the init leaves it: the wrapper runs its helpers and the gateway
         # as that user, so a directory root made would be one it cannot write in.
@@ -74,16 +104,24 @@ class RuntimeTests(unittest.TestCase):
     def config(self):
         return yaml.safe_load((self.home / "config.yaml").read_text())
 
+    def upstream_logs(self):
+        # The tail of what upstream logged in the data directory, for a failure's message.
+        out = []
+        for log in sorted((self.home / "logs").glob("*.log")) if (self.home / "logs").is_dir() else []:
+            out.append(f"\n--- {log.name}\n" + "\n".join(log.read_text(errors="replace").splitlines()[-25:]))
+        return "".join(out)
+
     def test_gateway_selection(self):
         self.assertEqual(self.configure().returncode, 0)
-        for platform in ("telegram", "cron"):
+        for platform in ("telegram", "cron", "cli"):
             actual = _get_platform_tools(self.config(), platform)
             self.assertIn("memory", actual)
-            self.assertFalse({"terminal", "file", "code_execution"} & actual, actual)
+            self.assertFalse({"terminal", "file", "code_execution"} & actual, (platform, actual))
+            self.assertFalse([t for t in actual if t.startswith("browser")], (platform, actual))
 
     def test_empty_selection(self):
         self.assertEqual(self.configure("").returncode, 0)
-        for platform in ("telegram", "cron"):
+        for platform in ("telegram", "cron", "cli"):
             self.assertFalse({"terminal", "file", "memory"} &
                              _get_platform_tools(self.config(), platform))
 
@@ -193,7 +231,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_mcp_upstream_loader_receives_token(self):
         self.assertEqual(self.configure(mcp="http://127.0.0.1:8730/mcp").returncode, 0)
-        command = "from tools.mcp_tool_config import _load_mcp_config; " + \
+        command = "from tools.mcp.transport import _load_mcp_config; " + \
                   "c=_load_mcp_config(); assert c['openwrt']['headers']['Authorization']=='Bearer runtime-token'"
         result = subprocess.run(["python3", "-c", command], check=False, capture_output=True, text=True,
                                 env=dict(self.env, OPENWRT_MCP_TOKEN="runtime-token"))
@@ -595,7 +633,7 @@ class RuntimeTests(unittest.TestCase):
                    HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost")
         result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
                                 check=False, capture_output=True, text=True, timeout=90)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr + self.upstream_logs())
         self.assertIn("HERMES_RUNTIME_OK", result.stdout)
         # Every call reaches the endpoint UCI names, with its model and key. Exactly one is
         # the agent's turn, with tools; from 0.21 upstream also names the session with one
@@ -660,10 +698,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(received)
         for call in received:
             self.assertEqual(call[:3], ("/v1/chat/completions", "runtime-model", "Bearer provider-runtime-canary"))
-        # Two calls: the agent's turn, with tools, and the session title, without, which is
-        # the bare `custom` route that fell to OpenRouter before r8.
+        # The agent's turn, with tools, and up to 1.0 the session title, without, which is the bare
+        # `custom` route that fell to OpenRouter before r8; 1.0's one-shot names no session. Every
+        # call that is made lands here (above).
         self.assertEqual(sum(1 for call in received if call[3]), 1, received)
-        self.assertEqual(len(received), 2, received)
+        self.assertLessEqual(len(received), 2, received)
 
     def test_dotenv_cannot_move_the_endpoint_the_wrapper_names(self):
         # The wrapper hands upstream CUSTOM_BASE_URL equal to the UCI endpoint (above). An upstream
@@ -1116,6 +1155,236 @@ procd_close_service
         self.assertEqual(parsed["instances"]["instance1"]["env"]["HERMES_OPENWRT_MAX_TURNS"], "20")
 
 
+    def bridge_with(self, model="runtime-model", endpoint="http://127.0.0.1:9/v1", **extra):
+        env = dict(self.env, **extra)
+        args = ["python3", str(FILES / "set-toolsets.py"), str(self.home), "memory", "",
+                endpoint, model, "admin"]
+        return subprocess.run(args, env=env, check=False, capture_output=True, text=True)
+
+    def silent_endpoint(self):
+        # Takes every connection, reads the request, and never answers: the shape of #35, a model
+        # endpoint whose path was dropped after the handshake. Counts the connections.
+        seen = []
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(64)
+        held = []
+        def serve():
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                seen.append(time.monotonic())
+                held.append(conn)
+        threading.Thread(target=serve, daemon=True).start()
+        def close():
+            listener.close()
+            for conn in held:
+                conn.close()
+        self.addCleanup(close)
+        return f"http://127.0.0.1:{listener.getsockname()[1]}/v1", seen
+
+    def test_a_turn_on_a_silent_endpoint_ends_and_says_so(self):
+        # #35: on 0.21.5 a scheduled turn held 11.5 minutes on an endpoint that never answered, and
+        # at 1.0 upstream's network wait and recovery ladder keep its inactivity limit from firing.
+        # With request_timeout the bridge turns both off and bounds each request, so the turn ends.
+        url, seen = self.silent_endpoint()
+        configured = self.bridge_with(endpoint=url, HERMES_OPENWRT_REQUEST_TIMEOUT="5")
+        self.assertEqual(configured.returncode, 0, configured.stderr)
+        agent = self.config()["agent"]
+        self.assertEqual((agent["offline_wait_minutes"], agent["auto_recovery_cycles"]), (0, 0))
+        self.assertEqual(self.config()["providers"]["uci"]["request_timeout_seconds"], 5)
+        # The service's environment for request_timeout=5 (the init), checked below.
+        limits = {name: "5" for name in ("HERMES_API_TIMEOUT", "HERMES_STREAM_READ_TIMEOUT", "HERMES_STREAM_STALE_TIMEOUT",
+                                          "HERMES_LOCAL_STREAM_STALE_TIMEOUT", "HERMES_API_CALL_STALE_TIMEOUT")}
+        env = dict(self.env, OPENAI_API_KEY="provider-runtime-canary", OPENAI_BASE_URL=url,
+                   HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost", **limits)
+        started = time.monotonic()
+        result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
+                                check=False, capture_output=True, text=True, timeout=240)
+        took = time.monotonic() - started
+        self.assertNotIn("HERMES_RUNTIME_OK", result.stdout)
+        self.assertLess(took, 180, f"the turn took {took:.0f} s")
+        self.assertTrue(seen, "the endpoint was never asked")
+        # Bounded, not one: upstream retries a failed call and its auxiliary calls (a title, vision)
+        # each make their own; 17 were seen with the five-second limit. What #35 needs is the end.
+        self.assertLessEqual(len(seen), 30, f"{len(seen)} connections")
+        parsed, _raw = self._service_instance_json()
+        service = parsed["instances"]["instance1"]["env"]
+        for name in limits:
+            self.assertEqual(service.get(name), "120", name)
+        self.assertEqual(service.get("HERMES_CRON_TIMEOUT"), "600")
+        for bad in ("4", "601", "two", ""):
+            with self.subTest(bad=bad):
+                before = (self.home / "config.yaml").read_text()
+                refused = self.bridge_with(endpoint=url, HERMES_OPENWRT_REQUEST_TIMEOUT=bad)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("request_timeout", refused.stderr)
+                self.assertEqual((self.home / "config.yaml").read_text(), before)
+
+    def refusing_reasoning_endpoint(self):
+        # Answers like OpenAI does for gpt-4o-mini: 400 to a request that carries reasoning_effort,
+        # a reply to one that does not. Records whether each request carried it.
+        carried = []
+        class Endpoint(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                asked = "reasoning_effort" in request or "reasoning" in request
+                carried.append(asked)
+                if asked:
+                    body = json.dumps({"error": {"message": "Unrecognized request argument supplied: reasoning_effort",
+                                                 "type": "invalid_request_error"}}).encode()
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                chunks = [
+                    {"id": "r", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini",
+                     "choices": [{"index": 0, "delta": {"role": "assistant", "content": "HERMES_RUNTIME_OK"},
+                                  "finish_reason": None}]},
+                    {"id": "r", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini",
+                     "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                ]
+                if request.get("stream"):
+                    body = ("".join("data: " + json.dumps(c) + "\n\n" for c in chunks) + "data: [DONE]\n\n").encode()
+                    kind = "text/event-stream"
+                else:
+                    body = json.dumps({"id": "r", "object": "chat.completion", "created": 1, "model": "gpt-4o-mini",
+                                       "choices": [{"index": 0, "message": {"role": "assistant", "content": "HERMES_RUNTIME_OK"},
+                                                    "finish_reason": "stop"}],
+                                       "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode()
+                    kind = "application/json"
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        server = HTTPServer(("127.0.0.1", 0), Endpoint)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}/v1", carried
+
+    def test_a_model_that_refuses_reasoning_is_never_asked_for_it(self):
+        # #36: gpt-4o-mini answered 400 to the first request of every turn, which carried
+        # reasoning_effort. With reasoning=auto (the default) the bridge marks the gpt-4o family
+        # as taking none, and no request carries it, the first included.
+        url, carried = self.refusing_reasoning_endpoint()
+        configured = self.bridge_with(model="gpt-4o-mini", endpoint=url, HERMES_OPENWRT_REASONING="auto")
+        self.assertEqual(configured.returncode, 0, configured.stderr)
+        self.assertIs(self.config()["model_overrides"]["uci"]["gpt-4o-mini"]["supports_reasoning"], False)
+        env = dict(self.env, OPENAI_API_KEY="provider-runtime-canary", OPENAI_BASE_URL=url,
+                   HERMES_MODEL="gpt-4o-mini", NO_PROXY="127.0.0.1,localhost")
+        result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
+                                check=False, capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HERMES_RUNTIME_OK", result.stdout)
+        self.assertTrue(carried)
+        self.assertEqual(sum(carried), 0, f"{sum(carried)} of {len(carried)} requests asked for reasoning")
+
+    def test_reasoning_follows_uci(self):
+        # A level is asked on every request; off marks any model as taking none; auto leaves a model
+        # outside the refusing families to its provider, and takes back what off or auto wrote.
+        self.assertEqual(self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="high").returncode, 0)
+        self.assertEqual(self.config()["agent"]["reasoning_effort"], "high")
+        self.assertNotIn("model_overrides", self.config())
+        self.assertEqual(self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="off").returncode, 0)
+        self.assertNotIn("reasoning_effort", self.config()["agent"])
+        self.assertIs(self.config()["model_overrides"]["uci"]["some-model"]["supports_reasoning"], False)
+        self.assertEqual(self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="auto").returncode, 0)
+        self.assertNotIn("model_overrides", self.config())
+        refused = self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="max")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("reasoning", refused.stderr)
+
+    def test_a_provider_sections_model_that_refuses_reasoning_is_never_asked_for_it(self):
+        # auto covers each provider section's own model too, not only the main one (#36).
+        raw = "second|Second|http://127.0.0.1:9/v1|/etc/hermes-agent/second.key|gpt-4o-mini"
+        done = self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="auto", HERMES_OPENWRT_PROVIDERS=raw)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        overrides = self.config().get("model_overrides", {})
+        self.assertIs(overrides["second"]["gpt-4o-mini"]["supports_reasoning"], False, overrides)
+        self.assertNotIn("some-model", overrides.get("uci", {}))
+        self.assertEqual(self.bridge_with(model="some-model", HERMES_OPENWRT_REASONING="high",
+                                          HERMES_OPENWRT_PROVIDERS=raw).returncode, 0)
+        self.assertNotIn("model_overrides", self.config())
+
+    def test_the_gateway_api_listens_on_the_port_uci_names(self):
+        # From 1.0 `hermes chat`, `hermes -z` and a scheduled job run from a shell reach the gateway
+        # over its loopback API; the port comes from UCI so the agent's network limits can open it.
+        done = self.bridge_with(HERMES_OPENWRT_GATEWAY_PORT="8799")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.config()["gateway"]["api_port"], 8799)
+        for bad in ("80", "65536", "x", "", "８７９９"):
+            with self.subTest(bad=bad):
+                before = (self.home / "config.yaml").read_text()
+                refused = self.bridge_with(HERMES_OPENWRT_GATEWAY_PORT=bad)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("gateway_api_port", refused.stderr)
+                self.assertEqual((self.home / "config.yaml").read_text(), before)
+        parsed, _raw = self._service_instance_json()
+        self.assertEqual(parsed["instances"]["instance1"]["env"].get("HERMES_OPENWRT_GATEWAY_PORT"), "8762")
+
+
+    def test_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote(self):
+        # A router upgraded from r29 keeps its data directory: a config.yaml 0.21.5 stamped at
+        # schema 33, the bridge's own entries and the operator's prompt. The 1.0 bridge must take
+        # it, a turn must run on it, and upstream's own migration (any `hermes config`, doctor or
+        # update runs it) must keep what the router wrote: its v34 step blanks agent.system_prompt
+        # when it is a built-in personality's text, and only then.
+        url, received = self.fake_endpoint()
+        old = {"_config_version": 33,
+               "model": {"default": "runtime-model", "provider": "uci", "base_url": url,
+                         "api_mode": "chat_completions", "api_key": "${OPENAI_API_KEY}"},
+               "providers": {"uci": {"name": "Main (127.0.0.1)", "api": url,
+                                     "key_env": "OPENAI_API_KEY", "default_model": "runtime-model"}},
+               "agent": {"max_turns": 20, "system_prompt": "Answer in one line."},
+               "platform_toolsets": {"cli": ["memory"], "telegram": ["memory"]},
+               "display": {"personality": ""}}
+        (self.home / "config.yaml").write_text(yaml.safe_dump(old))
+        configured = self.bridge_with(endpoint=url, HERMES_OPENWRT_MAX_TURNS="20",
+                                      HERMES_OPENWRT_REQUEST_TIMEOUT="120", HERMES_OPENWRT_REASONING="auto")
+        self.assertEqual(configured.returncode, 0, configured.stderr)
+        env = dict(self.env, OPENAI_API_KEY="provider-runtime-canary", OPENAI_BASE_URL=url,
+                   HERMES_MODEL="runtime-model", NO_PROXY="127.0.0.1,localhost")
+        result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"], env=env,
+                                check=False, capture_output=True, text=True, timeout=90)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HERMES_RUNTIME_OK", result.stdout)
+        migrate = subprocess.run(["python3", "-c", "from hermes_cli.config import migrate_config; "
+                                  "migrate_config(interactive=False, quiet=True)"],
+                                 env=env, check=False, capture_output=True, text=True, timeout=60)
+        self.assertEqual(migrate.returncode, 0, migrate.stderr)
+        after = self.config()
+        self.assertGreater(after.get("_config_version", 0), 33)
+        self.assertEqual(after["agent"]["system_prompt"], "Answer in one line.")
+        self.assertEqual(after["agent"]["max_turns"], 20)
+        self.assertEqual(after["providers"]["uci"]["key_env"], "OPENAI_API_KEY")
+        self.assertEqual(after["model"]["provider"], "uci")
+        # And the bridge, run again as every start runs it, keeps what the router wrote and what
+        # upstream's migration made of it; the toolsets are UCI's again (the migration adds its own
+        # `connections` to them), and a second run then changes nothing.
+        bridge = dict(endpoint=url, HERMES_OPENWRT_MAX_TURNS="20",
+                      HERMES_OPENWRT_REQUEST_TIMEOUT="120", HERMES_OPENWRT_REASONING="auto")
+        again = self.bridge_with(**bridge)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        bridged = self.config()
+        self.assertEqual(bridged["_config_version"], after["_config_version"])
+        self.assertEqual(bridged["agent"]["system_prompt"], "Answer in one line.")
+        self.assertEqual(bridged["agent"]["max_turns"], 20)
+        self.assertEqual(bridged["model"]["provider"], "uci")
+        third = self.bridge_with(**bridge)
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.maxDiff = None
+        self.assertEqual(self.config(), bridged)
+
+
     # ---- The owner profile: no root, and the router only through openwrt-mcp ----
 
     def bridge(self, profile, factor=None, mcp="", tools="file,terminal,memory", packages=None):
@@ -1213,7 +1482,7 @@ procd_close_service
                 self.assertEqual(self.bridge(profile, mcp=url).returncode, 0)
                 self.assertEqual(self.config()["mcp_servers"]["openwrt"]["tools"], {"exclude": self.HIDDEN})
         code = ("import yaml; from hermes_cli.config import get_config_path; "
-                "from tools.mcp_tool_registration import _make_tool_filter; "
+                "from tools.mcp.handlers import _make_tool_filter; "
                 "entry = yaml.safe_load(get_config_path().read_text())['mcp_servers']['openwrt']; "
                 "keep = _make_tool_filter('openwrt', entry); "
                 "print(keep('ubus_call'), keep('uci_apply'), keep('mfa_unlock'), keep('mfa_lock'))")
@@ -1248,7 +1517,7 @@ procd_close_service
         # like exec, so the model does not reach for a tool it would only be refused.
         url = "http://127.0.0.1:8730/mcp"
         code = ("import yaml; from hermes_cli.config import get_config_path; "
-                "from tools.mcp_tool_registration import _make_tool_filter; "
+                "from tools.mcp.handlers import _make_tool_filter; "
                 "entry = yaml.safe_load(get_config_path().read_text())['mcp_servers']['openwrt']; "
                 "keep = _make_tool_filter('openwrt', entry); "
                 "print(keep('apk_add'), keep('uci_apply'), keep('exec'), keep('mfa_unlock'))")
@@ -1325,7 +1594,7 @@ procd_close_service
         # pointing diagnostics at the terminal, one ran the whole diagnosis in 3 model calls.
         url = "http://127.0.0.1:8730/mcp"
         code = ("import yaml; from hermes_cli.config import get_config_path; "
-                "from tools.mcp_tool_registration import _make_tool_filter; "
+                "from tools.mcp.handlers import _make_tool_filter; "
                 "entry = yaml.safe_load(get_config_path().read_text())['mcp_servers']['openwrt']; "
                 "keep = _make_tool_filter('openwrt', entry); "
                 "print(keep('exec'), keep('wg_new_client'), keep('uci_get'), keep('logread'))")
@@ -1351,7 +1620,7 @@ procd_close_service
         # that tells the agent the owner's answer, which upstream lets a plugin do only by consent.
         url = "http://127.0.0.1:8730/mcp"
         code = ("import yaml; from hermes_cli.config import get_config_path; "
-                "from tools.mcp_tool_registration import _make_tool_filter; "
+                "from tools.mcp.handlers import _make_tool_filter; "
                 "entry = yaml.safe_load(get_config_path().read_text())['mcp_servers']['openwrt']; "
                 "keep = _make_tool_filter('openwrt', entry); "
                 "print(keep('action_list'), keep('action_approve'), keep('action_reject'), keep('action_status'), "
@@ -1935,7 +2204,7 @@ print(json.dumps({"calls": calls, "sent": sent}))
         # 2026-10-08 models never searched: they never saw openwrt-mcp's tools and looped on
         # `uci` in the terminal. With tools.tool_search.enabled 'off' the agent called
         # mcp__openwrt__uci_apply. Upstream's own loader is what reads it here.
-        code = ("from tools.tool_search import load_config, should_activate; c = load_config(); "
+        code = ("from tools.deferral import load_config, should_activate; c = load_config(); "
                 "print(c.enabled, should_activate(c, 1000, 128000))")
 
         def upstream():
@@ -3199,7 +3468,7 @@ uci commit hermes
     def test_agent_terminal_is_not_handed_the_console_key(self):
         # In a chat the agent has a terminal; the key never reaches it (it is not in the gateway's environment
         # at all once the sitecustomize took it), and neither does upstream's own API_SERVER_KEY name.
-        probe = ("import json, os; from tools.environments.local import _sanitize_subprocess_env; "
+        probe = ("import json, os; from terminal_backends.local import _sanitize_subprocess_env; "
                  "print(json.dumps(sorted(_sanitize_subprocess_env(dict(os.environ)))))")
         result = subprocess.run(["python3", "-c", probe], env=dict(self.env, API_SERVER_KEY="d" * 64),
                                 check=False, capture_output=True, text=True)
@@ -3652,7 +3921,7 @@ procd_close_service
         code = (
             "from hermes_cli.config import load_config, get_compatible_custom_providers\n"
             "from hermes_cli.runtime_provider import resolve_runtime_provider\n"
-            "from hermes_cli.model_switch import list_picker_providers, switch_model\n"
+            "from hermes_cli.model_switch import switch_model\nfrom hermes_cli.model_switch_providers import list_picker_providers\n"
             "cfg = load_config()\n"
             "r = resolve_runtime_provider(requested='claude')\n"
             "assert r['base_url'] == 'https://api.anthropic.com/v1', r\n"
@@ -3808,7 +4077,7 @@ start_service; echo "start=$?"
         self.assertEqual(excluded, ["nous", "openai-api"])
         code = (
             "from hermes_cli.config import load_config, get_compatible_custom_providers\n"
-            "from hermes_cli.model_switch import list_picker_providers\n"
+            "from hermes_cli.model_switch_providers import list_picker_providers\n"
             "cfg = load_config()\n"
             "slugs = [p.get('slug') for p in list_picker_providers(current_provider='custom', "
             "current_base_url='http://127.0.0.1:9/v1', current_model='runtime-model', "
@@ -4532,6 +4801,9 @@ esac
         # reads the key the start wrote, the gateway takes it as the client hermes and passes the call
         # on. The router's MCP connection is not what this is about and is left out of the run.
         self.serve_llm_gateway()
+        # The wrapper loads the agent's network limits (limited is the init's default); they stay for
+        # the one-shot below, which reaches its gateway on the port UCI names, and go afterwards.
+        self.addCleanup(subprocess.run, ["python3", "-I", "-B", "/usr/libexec/hermes-net", "remove"], capture_output=True, check=False)
         wrapped = self.wrapper_as_procd(instance, HERMES_OPENWRT_MCP_URL="")
         self.assertEqual(wrapped.returncode, 0, wrapped.stderr)
         gateway = gateway_json(wrapped.stdout)
@@ -4539,7 +4811,7 @@ esac
         result = subprocess.run(["hermes", "-z", "Reply briefly", "-t", "memory"],
                                 env=dict(gateway, NO_PROXY="127.0.0.1,localhost"),
                                 check=False, capture_output=True, text=True, timeout=90)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr + self.upstream_logs())
         self.assertIn("HERMES_RUNTIME_OK", result.stdout)
         self.assertTrue(received)
         for call in received:

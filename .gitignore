@@ -7,3 +7,4 @@ keys/*.private.pem
 keys/*.usign.sec
 feed-out/
 __pycache__/
+.DS_Store

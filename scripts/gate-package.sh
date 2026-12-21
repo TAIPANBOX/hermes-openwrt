@@ -91,6 +91,9 @@ fail() { echo "FAIL $1: $2"; exit 1; }
 # A booted router has /var symlinked to /tmp with these present; a bare rootfs has
 # neither, and without them rc.common's enable silently writes no rc.d link.
 mkdir -p /var/lock /var/run /var/state
+# A booted router's /tmp is a world-writable tmpfs with the sticky bit; this image's is a
+# plain directory only root can write in. hermes-env keeps each user's folder there.
+chmod 1777 /tmp
 apk update -q
 
 # ---- 1. installs ----

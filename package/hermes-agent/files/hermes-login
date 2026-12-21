@@ -49,7 +49,9 @@ chmod 0700 "$data_dir"
 as_agent() {
 	if [ "$(id -u)" = 0 ] && [ -z "${HERMES_OPENWRT_AS_ROOT:-}" ] \
 	   && [ "$(ls -ldn "$data_dir" | awk '{print $3}')" = "$(id -u hermes 2>/dev/null)" ]; then
-		/usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"
+		# The agent's own install-state folder, not root's (see hermes-env).
+		state=$(hermes_install_state_for hermes) || { echo "hermes-login: cannot make the agent's install-state folder" >&2; exit 1; }
+		HERMES_INSTALL_STATE_DIR="$state" /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes "$@"
 	else
 		"$@"
 	fi

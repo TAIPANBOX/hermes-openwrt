@@ -82,6 +82,9 @@ RESOLV_FILES = ("/etc/resolv.conf", "/tmp/resolv.conf")
 
 MCP_URL_DEFAULT = "http://127.0.0.1:8730/mcp"
 GATEWAY_PORT_DEFAULT = "8761"
+# The agent gateway's own API (hermes.main.gateway_api_port): from 1.0 `hermes chat`, `hermes -z`
+# and a scheduled job run from a shell connect to it on loopback.
+AGENT_API_PORT_DEFAULT = "8762"
 # SSH, and uhttpd, which serves LuCI and /ubus; the ports the router's own settings give them are
 # added to these. Closed on every address of the router, whatever UCI names.
 ROUTER_PORTS = (22, 80, 443)
@@ -297,7 +300,7 @@ def resolvers():
 def minimal_plan(uid, house=()):
     """What goes in when the full rules cannot: the router's resolver, openwrt-mcp and llm-gateway
     at their default ports, and no host of the LAN."""
-    return {"uid": uid, "local": [("tcp", 53), ("udp", 53), ("tcp", 8730), ("tcp", 8761)],
+    return {"uid": uid, "local": [("tcp", 53), ("udp", 53), ("tcp", 8730), ("tcp", 8761), ("tcp", 8762)],
             "router": list(ROUTER_PORTS), "allow": [], "house": list(house)}
 
 
@@ -323,6 +326,11 @@ def collect(uid):
     if not is_on(main, "llm_gateway", "0") and first(main, "base_url"):
         endpoint("hermes.main.base_url", first(main, "base_url"))
     endpoint("hermes.main.router_mcp_url", first(main, "router_mcp_url", MCP_URL_DEFAULT))
+    api_port = first(main, "gateway_api_port", AGENT_API_PORT_DEFAULT)
+    if api_port.isascii() and api_port.isdigit() and 1024 <= int(api_port) < 65536:
+        local.add(("tcp", int(api_port)))
+    else:
+        say(f"hermes.main.gateway_api_port {api_port!r} is not a port, so it opens nothing")
     if gateway:
         port = first(gateway.get("main", {}), "loopback_port", GATEWAY_PORT_DEFAULT)
         if port.isdigit() and 0 < int(port) < 65536:

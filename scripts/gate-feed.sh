@@ -49,6 +49,9 @@ set -eu
 fail() { echo "FAIL \$1: \$2"; exit 1; }
 
 mkdir -p /var/lock /var/run /var/state
+# A booted router's /tmp is a world-writable tmpfs with the sticky bit; this image's is a
+# plain directory only root can write in. hermes-env keeps each user's folder there.
+chmod 1777 /tmp
 echo "/feed/$RELEASE/$ARCH/packages.adb" > /etc/apk/repositories.d/customfeeds.list
 
 # ---- 1. refused without the key ----

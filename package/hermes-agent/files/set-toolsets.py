@@ -41,7 +41,7 @@ agent.system_prompt says what the unlock needs and depends on HERMES_OPENWRT_FAC
 init passes hermes.security.factor): with none the agent is told a factor has to be set
 up first. The package-written mcp_servers.openwrt entry carries tools.exclude, so the
 model is never offered openwrt-mcp's unlock or lock tools in any profile (upstream's
-tools/mcp_tool_registration.py reads that key).
+tools/mcp/handlers.py reads that key).
 
 @claude 2026-10-08, 0.21.5-r10: exec and wg_new_client are excluded the same way, since the
 agent's client is never granted them and models that saw them reached for them; every profile
@@ -356,6 +356,11 @@ KEY_ENV = re.compile(r"^HERMES_PROVIDER_[A-Z0-9_]+_KEY$")
 PROVIDER_NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
 
+# Model families that take no reasoning setting: OpenAI answers 400 to reasoning_effort for
+# them. hermes.main.reasoning=auto writes supports_reasoning: false for these alone (#36).
+NO_REASONING = re.compile(r"^(gpt-4o|gpt-4\.1|gpt-3\.5)", re.IGNORECASE)
+
+
 # The main model's own entry in `providers`, written from the UCI endpoint. Its key_env
 # is OPENAI_API_KEY, which is what marks it as this package's.
 MAIN_PROVIDER = "uci"
@@ -465,7 +470,7 @@ def main() -> int:
         return 2
     try:
         import yaml
-        from toolsets import TOOLSETS, validate_toolset
+        from tools.toolsets import TOOLSETS, validate_toolset
 
         # apk_add for the model only when the init wrote the package policy, in the owner profile,
         # with a factor and the MCP connection there; anything else keeps it hidden. A value the
@@ -496,7 +501,10 @@ def main() -> int:
         known = config.get("known_plugin_toolsets") or {}
         if not isinstance(known, dict):
             raise TypeError("known_plugin_toolsets must be a mapping")
-        for platform in ("telegram", "cron"):
+        # cli: `hermes -z` and `hermes chat` from a shell. From 1.0 they run in the gateway's runtime
+        # under this platform, and left unset it takes upstream's whole default set, the browser
+        # included, which the router's selection never offered.
+        for platform in ("telegram", "cron", "cli"):
             previous = platforms.get(platform, [])
             plugins = known.get(platform, []) or []
             if not isinstance(previous, list) or not isinstance(plugins, list):
@@ -812,6 +820,108 @@ def main() -> int:
             if not isinstance(config["agent"], dict):
                 raise ValueError("agent must be a mapping")
             config["agent"]["max_turns"] = int(turns)
+
+        # A turn on a model endpoint that takes the connection and never answers (#35). Upstream's
+        # cron limit counts inactivity, and every retry, backoff second and network-wait poll counts
+        # as activity, so it never fires: measured on 0.21.5 a turn held 11.5 minutes, and at 1.0
+        # the network wait alone may hold one for six hours. A router fails the job and says so:
+        # no waiting for the network, no recovery ladder, and one request at most this long.
+        timeout = os.environ.get("HERMES_OPENWRT_REQUEST_TIMEOUT")
+        if timeout is not None:
+            if not re.fullmatch(r"[0-9]+", timeout) or not 5 <= int(timeout) <= 600:
+                raise ValueError("request_timeout must be a whole number of seconds from 5 to 600")
+            agent_cfg = config.get("agent")
+            if agent_cfg is None:
+                agent_cfg = config["agent"] = {}
+            if not isinstance(agent_cfg, dict):
+                raise ValueError("agent must be a mapping")
+            agent_cfg["offline_wait_minutes"] = 0
+            agent_cfg["auto_recovery_cycles"] = 0
+            providers = config.get("providers")
+            if isinstance(providers, dict) and _main_entry(providers.get(MAIN_PROVIDER)):
+                providers[MAIN_PROVIDER] = dict(providers[MAIN_PROVIDER],
+                                                request_timeout_seconds=int(timeout),
+                                                stale_timeout_seconds=int(timeout))
+
+        # The gateway's own API on the loopback port UCI names (hermes.main.gateway_api_port): from
+        # 1.0 `hermes chat`, `hermes -z` and a scheduled job run from a shell reach the gateway there,
+        # and the agent's network limits open that port alone to it (hermes-net). Upstream otherwise
+        # takes any free port, which no rule can name.
+        api_port = os.environ.get("HERMES_OPENWRT_GATEWAY_PORT")
+        if api_port is not None:
+            if not re.fullmatch(r"[0-9]+", api_port) or not 1024 <= int(api_port) <= 65535:
+                raise ValueError("gateway_api_port must be a port number from 1024 to 65535")
+            gateway_cfg = config.get("gateway")
+            if gateway_cfg is None:
+                gateway_cfg = config["gateway"] = {}
+            if not isinstance(gateway_cfg, dict):
+                raise ValueError("gateway must be a mapping")
+            gateway_cfg["api_port"] = int(api_port)
+
+        # Reasoning (#36). Upstream's OpenAI-compatible profile asks every model for medium
+        # reasoning unless its capabilities say the model has none, and a model the local catalog
+        # does not know gets asked: gpt-4o-mini answered 400 to the first request of every turn,
+        # and every scheduled job (a new agent each time) pays that again at 1.0.
+        reasoning = os.environ.get("HERMES_OPENWRT_REASONING")
+        if reasoning is not None:
+            if reasoning not in ("auto", "off", "low", "medium", "high"):
+                raise ValueError("reasoning must be auto, off, low, medium or high")
+            model_cfg = config.get("model")
+            model_name = model_cfg.get("default") if isinstance(model_cfg, dict) else None
+            agent_cfg = config.get("agent")
+            if agent_cfg is None:
+                agent_cfg = config["agent"] = {}
+            if not isinstance(agent_cfg, dict):
+                raise ValueError("agent must be a mapping")
+            overrides = config.get("model_overrides")
+            if overrides is None:
+                overrides = {}
+            if not isinstance(overrides, dict):
+                raise ValueError("model_overrides must be a mapping")
+            def refuses(model):
+                return reasoning == "off" or (
+                    reasoning == "auto" and NO_REASONING.match(model.rsplit("/", 1)[-1]) is not None)
+
+            if reasoning in ("low", "medium", "high"):
+                agent_cfg["reasoning_effort"] = reasoning
+            elif agent_cfg.get("reasoning_effort") in ("low", "medium", "high"):
+                agent_cfg.pop("reasoning_effort")
+            # The main model under both names upstream may resolve it by, and each provider section's
+            # own model (a gpt-4o behind a second provider refuses the same way).
+            targets = []
+            if isinstance(model_name, str) and model_name:
+                targets += [(MAIN_PROVIDER, model_name), ("custom", model_name)]
+            providers = config.get("providers")
+            if isinstance(providers, dict):
+                for pid, pentry in sorted(providers.items()):
+                    if pid != MAIN_PROVIDER and isinstance(pentry, dict) \
+                            and isinstance(pentry.get("default_model"), str) and pentry["default_model"]:
+                        targets.append((pid, pentry["default_model"]))
+            for provider in sorted({pid for pid, _ in targets} | {MAIN_PROVIDER, "custom"}):
+                entry = overrides.get(provider)
+                if entry is not None and not isinstance(entry, dict):
+                    raise ValueError(f"model_overrides.{provider} must be a mapping")
+                entry = dict(entry or {})
+                for pid, model in targets:
+                    if pid != provider:
+                        continue
+                    current = entry.get(model)
+                    if refuses(model):
+                        entry[model] = dict(current or {}, supports_reasoning=False)
+                    elif isinstance(current, dict) and current.get("supports_reasoning") is False:
+                        rest = {k: v for k, v in current.items() if k != "supports_reasoning"}
+                        if rest:
+                            entry[model] = rest
+                        else:
+                            entry.pop(model)
+                if entry:
+                    overrides[provider] = entry
+                else:
+                    overrides.pop(provider, None)
+            if overrides:
+                config["model_overrides"] = overrides
+            else:
+                config.pop("model_overrides", None)
 
         if path.exists() and config == original:
             return 0

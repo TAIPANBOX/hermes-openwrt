@@ -66,8 +66,8 @@ esac
 #
 # 0.21.5-r1: upstream Hermes 0.21.5 (tag v2026.9.24), built from the pinned commit's
 # archive rather than PyPI, which stops at 0.19.0; dependency versions from upstream's
-# uv.lock; nemo-relay and pillow-heif left out; skills, locales and the MCP catalogue
-# under /usr/share/hermes-agent. The revision restarts at 1 with the new version.
+# uv.lock; nemo-relay and pillow-heif left out; skills and locales (and, until 1.0,
+# the MCP catalogue) under /usr/share/hermes-agent. The revision restarts at 1 with the new version.
 #
 # 0.21.5-r2: the main model is written as a named `uci` entry in `providers`, not as
 # upstream's bare `custom`, so a model picked with /model's buttons keeps the main key.
@@ -235,7 +235,7 @@ esac
 # in front of Anthropic's API on the router's loopback), handed on as upstream's own transport and
 # model.api_mode; upstream decides what it takes, and a mode the host overrides stops the start (Flint 2
 # 2026-12-05). CLAUDE.md, invariant 38.
-PKGREL=${PKGREL:-29}
+PKGREL=${PKGREL:-1}
 
 # What the package needs from the OpenWrt feed. Declared once, used by every mkpkg call
 # in this file: two copies of this list is how r4 shipped without bash on one arch.

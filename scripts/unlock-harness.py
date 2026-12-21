@@ -28,6 +28,7 @@ and openwrt-mcp wrote, with the gateway's logging at DEBUG.
 """
 import base64, calendar, hashlib, hmac, http.server, json, os, re, socketserver, struct, subprocess, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
+from pathlib import Path
 
 TG_PORT, MODEL_PORT, CTL_PORT = 8741, 8742, 8743
 FAKE_DIR = os.environ.get("FAKE_DIR", "/tmp/fakes")
@@ -973,11 +974,27 @@ def check_scheduled_job_cannot_change():
     need(not locked(), "the window closed before the scheduled job was tried")
     # 2. the same change, asked for by a scheduled job with the window open, is refused
     ctl("/set", {"model_script": [{"tool_call": change}, {"text": "done"}]})
+    asked_before = len(chat_requests())
     r = subprocess.run(["sh", "/tmp/run-cron-job.sh"], capture_output=True, text=True, timeout=200)
     need("RESULT" in r.stdout, "the scheduled job did not run: " + (r.stdout + r.stderr)[-300:])
     need(desc() == "baseline-gate", "a scheduled job changed the router while an unlock was open: " + desc())
     tool_results = [m.get("content", "") for req in chat_requests() for m in req["body"].get("messages", []) if m.get("role") == "tool"]
-    need(any("scheduled job cannot change the router" in t for t in tool_results), "the job was not refused by the plugin; its tool results: " + " | ".join(t[:120] for t in tool_results[-2:]))
+    # From 1.0 upstream wraps a long tool result in an <untrusted_tool_result> block with a banner
+    # first; the diagnostic shows what is inside it.
+    inner = [t.split("\n\n", 1)[-1] if t.startswith("<untrusted_tool_result") else t for t in tool_results]
+    if not any("scheduled job cannot change the router" in t for t in tool_results):
+        # What the job's own turn sent the model (roles and the last message), its output, and the
+        # tail of upstream's logs: enough to tell a call never made from one made and let through.
+        job = chat_requests()[asked_before:]
+        shape = [[m.get("role") for m in req["body"].get("messages", [])][-4:] for req in job]
+        last = (job[-1]["body"].get("messages") or [{}])[-1] if job else {}
+        logs = ""
+        for log in sorted(Path(DATA, "logs").glob("*.log")):
+            logs += " [%s] %s" % (log.name, log.read_text(errors="replace")[-400:].replace("\n", " / "))
+        message = ("the job was not refused by the plugin; its tool results: " + " | ".join(t[:240] for t in inner[-2:])
+                   + "; the job's requests: %d, roles %s, last %s; its output: %s;%s" % (
+                       len(job), shape, str(last.get("content", ""))[:300], (r.stdout + r.stderr)[-300:], logs[-1200:]))
+        need(False, message.replace("\n", " / "))
     need(not locked(), "the window closed during the scheduled job, so the refusal was not the window's")
     return "with the window open the same uci_apply changed the router from the owner's chat and was refused for a scheduled job, which was told why"
 

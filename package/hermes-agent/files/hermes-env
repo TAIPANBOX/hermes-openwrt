@@ -1,7 +1,7 @@
 # Sourced by /usr/bin/hermes and /usr/sbin/hermes-login. Not executable on its own.
 #
 # Where upstream's non-Python parts live. From 0.21 upstream ships skills, optional
-# skills, locales and the MCP catalogue beside its wheel, not inside it, and finds them
+# skills and locales beside its wheel (the MCP catalogue went in 1.0), not inside it, and finds them
 # through these variables, which its Nix wrapper sets. Unset, the agent looks for them
 # relative to site-packages, where they are not: it then has no bundled skills and prints
 # raw i18n keys instead of messages. An operator's own value wins.
@@ -9,7 +9,6 @@ HERMES_SHARE=/usr/share/hermes-agent
 export HERMES_BUNDLED_SKILLS="${HERMES_BUNDLED_SKILLS:-$HERMES_SHARE/skills}"
 export HERMES_OPTIONAL_SKILLS="${HERMES_OPTIONAL_SKILLS:-$HERMES_SHARE/optional-skills}"
 export HERMES_BUNDLED_LOCALES="${HERMES_BUNDLED_LOCALES:-$HERMES_SHARE/locales}"
-export HERMES_OPTIONAL_MCPS="${HERMES_OPTIONAL_MCPS:-$HERMES_SHARE/optional-mcps}"
 unset HERMES_SHARE
 
 # Never pip-install at runtime, from a shell either. The service sets this for the gateway (see the
@@ -17,3 +16,58 @@ unset HERMES_SHARE
 # and botocore into the data directory on flash, on a Flint 2 on 2026-10-08. Not an operator's
 # choice to lift: a router has no compiler, little flash, and sometimes no route to PyPI.
 export HERMES_DISABLE_LAZY_INSTALLS=1
+
+# Since 1.0, upstream's start (pm.environments.activate_dependencies) reads
+# $HERMES_HOME/installs/<key>/facts.json, when no install-state folder is named, and puts the
+# environment it names FIRST on sys.path. $HERMES_HOME belongs to the agent's own user, so the
+# agent could plant that file and shadow the root-owned code at the next start, the owner's PIN
+# check included. A named folder is one start-up reads nothing from (upstream's contract:
+# named_install_state_dir); the process keeps its locks and markers there, so it is the running
+# user's own: one per user in /tmp, mode 0700, made here, and refused if it is not exactly that
+# (a link, another owner, other modes; root replaces such an entry instead) or if /tmp is shared
+# without the sticky bit. In the
+# gateway's sandbox /tmp is the agent's own, emptied at every start (hermes-jail); outside it,
+# root's /tmp is sticky. Not an operator's choice: always set.
+# hermes_install_state_for <user>, as root: make that user's folder (its own, 0700; anything else
+# found under the name is moved aside, by one rename into a fresh mktemp folder, never deleted) and
+# print its path. The launcher and hermes-login call it before they drop to the agent's user.
+hermes_install_state_for() {
+	_hs_id=$(id -u "$1" 2>/dev/null) || return 1
+	_hs_dir="/tmp/hermes-install-state-$_hs_id"
+	if [ -L "$_hs_dir" ] || { [ -e "$_hs_dir" ] \
+			&& [ -z "$(find "$_hs_dir" -maxdepth 0 -type d -user "$_hs_id" -perm 0700 2>/dev/null)" ]; }; then
+		_hs_aside=$(mktemp -d /tmp/hermes-set-aside.XXXXXX) && mv -f "$_hs_dir" "$_hs_aside/" || return 1
+		echo "hermes: something else was at $_hs_dir; moved it aside into $_hs_aside" >&2
+	fi
+	[ -e "$_hs_dir" ] || [ -L "$_hs_dir" ] || { mkdir -m 0700 "$_hs_dir" && chown "$1" "$_hs_dir"; } || return 1
+	# Checked again after the create: an entry planted between the move and here refuses, never is used.
+	[ ! -L "$_hs_dir" ] && [ -n "$(find "$_hs_dir" -maxdepth 0 -type d -user "$_hs_id" -perm 0700 2>/dev/null)" ] || return 1
+	echo "$_hs_dir"
+}
+# Python's per-user site directory is $HOME/.local/..., and HOME is the agent's data directory:
+# a usercustomize.py or .pth the agent left there would run first at the next start, before
+# upstream's code and the unlock plugin. Never read (the launcher also passes -s).
+export PYTHONNOUSERSITE=1
+_hs_uid=$(id -u)
+if [ "$_hs_uid" = 0 ]; then
+	# Root moves entries aside only in a /tmp nobody else can rename them in.
+	if [ -L /tmp ] || [ -z "$(find /tmp -maxdepth 0 -type d -user 0 2>/dev/null)" ] \
+		|| { [ -n "$(find /tmp -maxdepth 0 -perm -0002 2>/dev/null)" ] && [ -z "$(find /tmp -maxdepth 0 -perm -1000 2>/dev/null)" ]; }; then
+		echo "hermes: /tmp is not root's own, or others can write it without the sticky bit; refusing to start" >&2; exit 1
+	fi
+	HERMES_INSTALL_STATE_DIR=$(hermes_install_state_for root) || {
+		echo "hermes: cannot make root's install-state folder in /tmp; refusing to start" >&2; exit 1; }
+	export HERMES_INSTALL_STATE_DIR
+else
+	# Another user cannot move an entry aside, so anything but its own folder refuses the start.
+	export HERMES_INSTALL_STATE_DIR="/tmp/hermes-install-state-$_hs_uid"
+	[ -e "$HERMES_INSTALL_STATE_DIR" ] || [ -L "$HERMES_INSTALL_STATE_DIR" ] || mkdir -m 0700 "$HERMES_INSTALL_STATE_DIR" 2>/dev/null
+	if [ -L /tmp ] || { [ -z "$(find /tmp -maxdepth 0 -type d -user "$_hs_uid" 2>/dev/null)" ] \
+			&& [ -z "$(find /tmp -maxdepth 0 -type d -user 0 -perm -1000 2>/dev/null)" ]; } \
+		|| [ -L "$HERMES_INSTALL_STATE_DIR" ] \
+		|| [ -z "$(find "$HERMES_INSTALL_STATE_DIR" -maxdepth 0 -type d -user "$_hs_uid" -perm 0700 2>/dev/null)" ]; then
+		echo "hermes: $HERMES_INSTALL_STATE_DIR is not this user's own folder (mode 0700) in a /tmp others cannot swap it in; refusing to start" >&2
+		exit 1
+	fi
+fi
+unset _hs_uid

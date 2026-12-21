@@ -50,7 +50,7 @@ PUBLIC_HOSTS = ("203.0.113.10", "198.51.100.10", "2001:db8:f::10", "2001:db8:e::
 NOT_PUBLIC = ("10.0.0.5", "172.16.0.5", "100.64.0.5", "100.100.100.100", "169.254.1.5",
               "fd7a:115c:a1e0::5", "fd00:2::5")
 
-ROUTER_TCP = (22, 53, 80, 443, 7432, 8730, 8760, 8761, 9100, 11434)
+ROUTER_TCP = (22, 53, 80, 443, 7432, 8730, 8760, 8761, 8762, 9100, 9200, 11434)
 ROUTER_UDP = (53, 7432)
 FAR_TCP = (22, 53, 80, 443, 445, 8080, 11434)
 FAR_UDP = (53, 445, 8080)
@@ -420,6 +420,16 @@ class NetworkTests(unittest.TestCase):
     def test_mcp_and_gateway_stay_reachable(self):
         apply("apply")
         self.assertOpen("127.0.0.1", 8730)
+        # The agent gateway's own API (1.0's chat, one-shot and shell-run jobs dial it), at its default
+        # and at the port UCI names; any other loopback port stays shut.
+        self.assertOpen("127.0.0.1", 8762)
+        self.uci("set hermes.main.gateway_api_port=9200")
+        apply("apply")
+        self.assertOpen("127.0.0.1", 9200)
+        self.assertClosed("127.0.0.1", 8762)
+        self.uci("delete hermes.main.gateway_api_port")
+        apply("apply")
+        self.assertOpen("127.0.0.1", 8762)
         # No llm-gateway on this router: its port is nothing the agent needs.
         self.assertClosed("127.0.0.1", 8761)
         Path("/etc/config/llm-gateway").write_text("config llm-gateway 'main'\n\toption enabled '1'\n")

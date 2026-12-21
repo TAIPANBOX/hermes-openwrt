@@ -10,7 +10,7 @@
 #   version upstream's uv.lock names at that commit, except those HERMES_LIBRARY_FIXES
 #   carries newer, each at exactly its version, ships neither nemo-relay nor
 #   pillow-heif, falls back to upstream's no-op Relay host without them, finds its bundled
-#   skills, optional skills, locales and MCP catalogue under /usr/share/hermes-agent, and
+#   skills, optional skills and locales under /usr/share/hermes-agent, and
 #   ships the platform plugins, Telegram among them."
 #
 # Why this reads the assembled TREE and not the .apk
@@ -22,7 +22,7 @@
 # fragment and the paths it names are exactly the ones a router has.
 set -eu
 
-CHECKS='check_upstream_pinned check_version_is_upstream check_versions_follow_lock check_excluded_absent check_relay_falls_back check_assets_resolve check_platform_plugins_ship'
+CHECKS='check_upstream_pinned check_version_is_upstream check_versions_follow_lock check_excluded_absent check_relay_falls_back check_assets_resolve check_platform_plugins_ship check_install_state_named check_code_compiles_and_imports'
 
 if [ "${1:-}" = "--selftest" ]; then
 	n=0
@@ -61,26 +61,30 @@ echo "-- gate-upstream: $TREE on $IMAGE ($PLATFORM), pin $HERMES_VERSION $HERMES
 # ---- 1. built from the pinned commit ----
 # Host side: the recorded provenance must equal the pin, field by field.
 REC="$TREE/usr/lib/hermes-agent/upstream"
-[ -f "$REC" ] || { echo "FAIL [1/7] check_upstream_pinned: the package records no upstream at $REC"; exit 1; }
-for kv in "version=$HERMES_VERSION" "tag=$HERMES_TAG" "commit=$HERMES_COMMIT" \
+[ -f "$REC" ] || { echo "FAIL [1/9] check_upstream_pinned: the package records no upstream at $REC"; exit 1; }
+for kv in "version=$HERMES_VERSION" "wheel_version=$HERMES_WHEEL_VERSION" "tag=$HERMES_TAG" "commit=$HERMES_COMMIT" \
           "archive_sha256=$HERMES_TARBALL_SHA256" "excluded=$HERMES_EXCLUDE" \
           "library_fixes=$HERMES_LIBRARY_FIXES"; do
 	grep -qxF "$kv" "$REC" || {
-		echo "FAIL [1/7] check_upstream_pinned: $REC lacks '$kv'"; sed 's/^/      /' "$REC"; exit 1; }
+		echo "FAIL [1/9] check_upstream_pinned: $REC lacks '$kv'"; sed 's/^/      /' "$REC"; exit 1; }
 done
-echo "PASS [1/7] check_upstream_pinned"
+echo "PASS [1/9] check_upstream_pinned"
 
 # -i is load-bearing: without it `sh -s` reads an empty stdin, nothing runs, and the
 # container exits 0 having checked nothing.
 docker run -v "$ROOT/scripts/apk-retry.sh:/apk-retry.sh:ro" ${APK_CACHE:+-v "$APK_CACHE:/apk-cache"} --rm -i --platform "$PLATFORM" \
 	-v "$TREE:/tree:ro" -v "$ARCHIVE:/archive.tar.gz:ro" \
-	-e HERMES_VERSION="$HERMES_VERSION" -e HERMES_EXCLUDE="$HERMES_EXCLUDE" \
+	-e HERMES_VERSION="$HERMES_VERSION" -e HERMES_WHEEL_VERSION="$HERMES_WHEEL_VERSION" \
+	-e HERMES_COMMIT="$HERMES_COMMIT" -e HERMES_EXCLUDE="$HERMES_EXCLUDE" \
 	-e HERMES_LIBRARY_FIXES="$HERMES_LIBRARY_FIXES" \
 	"$IMAGE" /bin/sh -s <<'CONTAINER'
 . /apk-retry.sh  # apk retries a download the feed cut off; see the file
 set -eu
 fail() { echo "FAIL $1: $2"; exit 1; }
 mkdir -p /var/lock /var/run /var/state
+# A booted router's /tmp is a world-writable tmpfs with the sticky bit; this image's is a
+# plain directory only root can write in. hermes-env keeps each user's folder there.
+chmod 1777 /tmp
 apk update -q >/dev/null 2>&1
 apk add -q python3 bash >/dev/null 2>&1
 cp -a /tree/. /
@@ -92,16 +96,18 @@ mkdir -p "$HERMES_HOME"
 hpy() { ( . /usr/lib/hermes-agent/hermes-env; PYTHONPATH=$SITE PYTHONDONTWRITEBYTECODE=1 HERMES_DISABLE_LAZY_INSTALLS=1 python3 -c "$1" ); }
 
 # ---- 2. the version is the pinned one ----
-out=$(/usr/bin/hermes --version 2>&1) || { echo "$out"; fail "[2/7] check_version_is_upstream" "hermes --version exited non-zero"; }
-echo "$out" | grep -q "v$HERMES_VERSION" || { echo "$out"; fail "[2/7] check_version_is_upstream" "hermes --version does not report v$HERMES_VERSION"; }
-ls -d "$SITE/hermes_agent-$HERMES_VERSION.dist-info" >/dev/null 2>&1 || fail "[2/7] check_version_is_upstream" "no hermes_agent-$HERMES_VERSION.dist-info"
-[ "$(ls -d "$SITE"/hermes_agent-*.dist-info | wc -l)" -eq 1 ] || fail "[2/7] check_version_is_upstream" "more than one hermes_agent dist-info"
-echo "PASS [2/7] check_version_is_upstream"
+out=$(/usr/bin/hermes --version 2>&1) || { echo "$out"; fail "[2/9] check_version_is_upstream" "hermes --version exited non-zero"; }
+echo "$out" | grep -q "v$HERMES_VERSION" || { echo "$out"; fail "[2/9] check_version_is_upstream" "hermes --version does not report v$HERMES_VERSION"; }
+ls -d "$SITE/hermes_agent-$HERMES_WHEEL_VERSION.dist-info" >/dev/null 2>&1 || fail "[2/9] check_version_is_upstream" "no hermes_agent-$HERMES_WHEEL_VERSION.dist-info"
+# Since 1.0 the version comes from the install stamp, and the stamp must name the pinned commit.
+grep -q "\"commit\": \"$HERMES_COMMIT\"" "$SITE/install-stamp.json" 2>/dev/null || fail "[2/9] check_version_is_upstream" "install-stamp.json does not name $HERMES_COMMIT"
+[ "$(ls -d "$SITE"/hermes_agent-*.dist-info | wc -l)" -eq 1 ] || fail "[2/9] check_version_is_upstream" "more than one hermes_agent dist-info"
+echo "PASS [2/9] check_version_is_upstream"
 
 # ---- 3. every library at uv.lock's version, or at the fix upstream.env carries ----
 mkdir -p /tmp/src && tar xzf /archive.tar.gz -C /tmp/src
 LOCK=$(ls /tmp/src/*/uv.lock)
-python3 - "$SITE" "$LOCK" <<'PY' || fail "[3/7] check_versions_follow_lock" "see above"
+python3 - "$SITE" "$LOCK" <<'PY' || fail "[3/9] check_versions_follow_lock" "see above"
 import os, re, sys, tomllib
 from pathlib import Path
 site, lock = Path(sys.argv[1]), sys.argv[2]
@@ -159,18 +165,18 @@ if bad:
 print(f"      {shipped} libraries: {shipped - at_fix} at their uv.lock version, {at_fix} at HERMES_LIBRARY_FIXES'; "
       f"{pins} exact pins of hermes-agent agree")
 PY
-echo "PASS [3/7] check_versions_follow_lock"
+echo "PASS [3/9] check_versions_follow_lock"
 
 # ---- 4. nemo-relay and pillow-heif are not there ----
 for name in $HERMES_EXCLUDE; do
 	mod=$(echo "$name" | tr '-' '_')
 	ls -d "$SITE/$mod" "$SITE/$mod"-*.dist-info "$SITE/$mod.libs" 2>/dev/null | grep -q . \
-		&& fail "[4/7] check_excluded_absent" "$name is in the package"
+		&& fail "[4/9] check_excluded_absent" "$name is in the package"
 done
 # And nothing still declares a dependency the package does not satisfy, apart from the
 # two left out: an exclusion that dragged a third package's requirement down with it
 # would show here, not at import time on a router.
-python3 - "$SITE" "$HERMES_EXCLUDE" <<'PY' || fail "[4/7] check_excluded_absent" "see above"
+python3 - "$SITE" "$HERMES_EXCLUDE" <<'PY' || fail "[4/9] check_excluded_absent" "see above"
 import re, sys
 from pathlib import Path
 site, excluded = Path(sys.argv[1]), set(sys.argv[2].split())
@@ -185,7 +191,13 @@ hermes = next(site.glob("hermes_agent-*.dist-info"))
 declared = set()
 for line in (hermes / "METADATA").read_text().splitlines():
     if line.startswith("Requires-Dist:") and "extra ==" not in line:
-        declared.add(canon(re.split(r"[\s\[<>=!~;(]", line.split(":", 1)[1].strip())[0]))
+        spec = line.split(":", 1)[1].strip()
+        marker = spec.split(";", 1)[1] if ";" in spec else ""
+        # A requirement for Windows or macOS alone (1.0's winrt bindings) is not one a router has.
+        if re.search(r"""(sys_platform|platform_system)\s*==\s*['"](win32|Windows|darwin|Darwin)['"]""", marker) \
+                and "linux" not in marker.lower():
+            continue
+        declared.add(canon(re.split(r"[\s\[<>=!~;(]", spec)[0]))
 gone = {canon(e) for e in excluded}
 missing_core = sorted(d for d in declared - have - gone
                       if d not in {"tzdata", "pywinpty", "pywin32", "concurrent-log-handler"})
@@ -194,23 +206,23 @@ if missing_core:
 if not gone <= declared:
     print("      the left-out names are not upstream core dependencies any more:", " ".join(sorted(gone - declared))); sys.exit(1)
 PY
-echo "PASS [4/7] check_excluded_absent"
+echo "PASS [4/9] check_excluded_absent"
 
 # ---- 5. the Relay host falls back to upstream's no-op ----
 out=$(hpy 'from agent.relay_runtime import HOST_REGISTRY, NoopRelayRuntime
 h = HOST_REGISTRY.for_profile()
 print(type(h).__name__)
-assert isinstance(h, NoopRelayRuntime), type(h)' 2>&1) || { echo "$out" | tail -5; fail "[5/7] check_relay_falls_back" "the Relay host did not fall back"; }
-echo "$out" | tail -1 | grep -qx NoopRelayRuntime || { echo "$out"; fail "[5/7] check_relay_falls_back" "unexpected host"; }
-echo "PASS [5/7] check_relay_falls_back"
+assert isinstance(h, NoopRelayRuntime), type(h)' 2>&1) || { echo "$out" | tail -5; fail "[5/9] check_relay_falls_back" "the Relay host did not fall back"; }
+echo "$out" | tail -1 | grep -qx NoopRelayRuntime || { echo "$out"; fail "[5/9] check_relay_falls_back" "unexpected host"; }
+echo "PASS [5/9] check_relay_falls_back"
 
-# ---- 6. skills, optional skills, locales, MCP catalogue ----
+# ---- 6. skills, optional skills, locales ----
 out=$(hpy 'from pathlib import Path
-from hermes_constants import get_bundled_skills_dir, get_optional_skills_dir, get_optional_mcps_dir
+from hermes_constants import get_bundled_skills_dir, get_optional_skills_dir
 from agent import i18n
 share = Path("/usr/share/hermes-agent")
 for name, path in (("skills", get_bundled_skills_dir()), ("optional-skills", get_optional_skills_dir()),
-                   ("optional-mcps", get_optional_mcps_dir()), ("locales", i18n._locales_dir())):
+                   ("locales", i18n._locales_dir())):
     assert Path(path) == share / name, f"{name} resolves to {path}, not {share / name}"
     assert any(Path(path).iterdir()), f"{name} at {path} is empty"
     print(name, path)
@@ -226,9 +238,9 @@ def first_leaf(d, pre=""):
 key, text = first_leaf(en)
 got = i18n.t(key, lang="en")
 assert got == text and got != key, f"t({key!r}) gave {got!r}, the catalogue says {text!r}"
-print("t", key, "->", got)' 2>&1) || { echo "$out" | tail -5; fail "[6/7] check_assets_resolve" "see above"; }
+print("t", key, "->", got)' 2>&1) || { echo "$out" | tail -5; fail "[6/9] check_assets_resolve" "see above"; }
 echo "$out" | sed 's/^/      /'
-echo "PASS [6/7] check_assets_resolve"
+echo "PASS [6/9] check_assets_resolve"
 
 # ---- 7. the platform plugins ship, Telegram among them ----
 out=$(hpy 'from hermes_cli.plugins import get_bundled_plugins_dir
@@ -237,8 +249,94 @@ d = Path(get_bundled_plugins_dir())
 manifests = sorted(d.glob("platforms/*/plugin.y*ml"))
 names = [m.parent.name for m in manifests]
 print(len(manifests), "platform plugins in", d)
-assert "telegram" in names, names' 2>&1) || { echo "$out" | tail -5; fail "[7/7] check_platform_plugins_ship" "see above"; }
+assert "telegram" in names, names' 2>&1) || { echo "$out" | tail -5; fail "[7/9] check_platform_plugins_ship" "see above"; }
 echo "      $out"
-echo "PASS [7/7] check_platform_plugins_ship"
-echo "gate-upstream: all 7 checks passed"
+echo "PASS [7/9] check_platform_plugins_ship"
+
+# ---- 8. start-up reads no install state the agent can write ----
+# Since 1.0 upstream's start puts the environment named in $HERMES_HOME/installs/<key>/facts.json
+# first on sys.path unless the launcher names an install-state folder; $HERMES_HOME is the agent's
+# own, so without the name the agent could shadow root's code at the next start. The launcher's
+# environment (hermes-env, which /usr/bin/hermes sources for the gateway too) must name one that
+# is the running user's own, outside HERMES_HOME, in a /tmp that is root's and sticky (or the
+# user's own, as in the gateway's sandbox).
+out=$(hpy 'import os, stat
+from pathlib import Path
+import pm
+from pm.environments import named_install_state_dir, install_state_dir
+root = Path(pm.__file__).resolve().parent.parent
+named = named_install_state_dir()
+assert named is not None, "the launcher names no install-state folder"
+state = install_state_dir(root)
+home = Path(os.environ.get("HERMES_HOME", "/srv/hermes")).resolve()
+assert state.resolve() != home and home not in state.resolve().parents, f"install state {state} is inside HERMES_HOME"
+st = state.lstat()
+assert stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700, f"{state} is not a 0700 folder of this user"
+pt = state.parent.lstat()
+assert stat.S_ISDIR(pt.st_mode) and (pt.st_uid == os.getuid() or (pt.st_uid == 0 and pt.st_mode & stat.S_ISVTX)), f"{state.parent} is shared and not sticky"
+print(state)' 2>&1) || { echo "$out" | tail -5; fail "[8/9] check_install_state_named" "see above"; }
+grep -q '^\. /usr/lib/hermes-agent/hermes-env' /usr/bin/hermes || fail "[8/9] check_install_state_named" "the launcher does not source hermes-env"
+# A link planted where root's folder belongs is replaced by a folder of root's own, and what it
+# pointed at is left alone.
+rm -rf /tmp/hermes-install-state-0 && mkdir -p /tmp/gate-planted && ln -s /tmp/gate-planted /tmp/hermes-install-state-0
+( . /usr/lib/hermes-agent/hermes-env ) >/dev/null 2>&1 || fail "[8/9] check_install_state_named" "a planted link refused root's start instead of being replaced"
+[ ! -L /tmp/hermes-install-state-0 ] && [ -d /tmp/hermes-install-state-0 ] && [ -d /tmp/gate-planted ] \
+	|| fail "[8/9] check_install_state_named" "a link planted as root's install-state folder was not replaced by a folder"
+rm -rf /tmp/gate-planted; rm -rf /tmp/hermes-set-aside.*
+# Any other user cannot move an entry aside, so a link where its folder belongs refuses its start;
+# root, making the agent's folder before a drop, moves the link aside and makes a real one.
+# The agent's user where the package made it, else nobody (the core suite's image has no hermes).
+agent=hermes; id -u "$agent" >/dev/null 2>&1 || agent=nobody
+huid=$(id -u "$agent")
+rm -rf "/tmp/hermes-install-state-$huid" && mkdir -p /tmp/gate-planted && ln -s /tmp/gate-planted "/tmp/hermes-install-state-$huid"
+if /usr/bin/python3 -I -B /usr/libexec/hermes-drop "$agent" /bin/sh -c '. /usr/lib/hermes-agent/hermes-env' >/dev/null 2>&1; then
+	fail "[8/9] check_install_state_named" "a link planted as the agent's folder did not refuse the agent's own start"
+fi
+made=$(sh -c '. /usr/lib/hermes-agent/hermes-env; hermes_install_state_for "$1"' sh "$agent" 2>/dev/null) \
+	&& [ "$made" = "/tmp/hermes-install-state-$huid" ] && [ ! -L "$made" ] \
+	&& [ -n "$(find "$made" -maxdepth 0 -type d -user "$agent" -perm 0700)" ] && [ -d /tmp/gate-planted ] \
+	|| fail "[8/9] check_install_state_named" "root did not replace a link planted as the agent's folder with the agent's own"
+rm -rf /tmp/gate-planted; rm -rf /tmp/hermes-set-aside.*
+# Python's per-user site (HOME is the agent's data directory) is never read: a usercustomize.py
+# left there would run before upstream's code and the unlock plugin at the next start.
+uh=$(mktemp -d)
+pyv=$(python3 -c 'import sys; print("python%d.%d" % sys.version_info[:2])')
+mkdir -p "$uh/.local/lib/$pyv/site-packages"
+echo 'open("/tmp/gate-usersite-ran", "w").close()' > "$uh/.local/lib/$pyv/site-packages/usercustomize.py"
+rm -f /tmp/gate-usersite-ran
+HOME="$uh" /usr/bin/hermes --version >/dev/null 2>&1 || true
+[ ! -e /tmp/gate-usersite-ran ] || { rm -rf "$uh" /tmp/gate-usersite-ran; fail "[8/9] check_install_state_named" "a usercustomize.py in the user's site directory ran at start"; }
+rm -rf "$uh"
+echo "      $out"
+echo "PASS [8/9] check_install_state_named"
+
+# ---- 9. upstream's code compiles on this Python, and every module our files use imports ----
+# Upstream allows Python up to 3.14 and the router runs 3.13: a module written for 3.14 alone
+# would fail at the first turn that reaches it, not at start. And the modules our helpers,
+# the unlock plugin and the gates import move between releases (1.0 moved most of tools/).
+bad=$(python3 - "$SITE" <<'PY'
+import py_compile, sys
+from pathlib import Path
+site = Path(sys.argv[1]); bad = []
+for top in ("agent", "cron", "gateway", "hermes_cli", "pm", "plugins", "providers", "terminal_backends", "tools"):
+    for f in sorted((site / top).rglob("*.py")):
+        try:
+            compile(f.read_bytes(), str(f), "exec", dont_inherit=True)
+        except SyntaxError as exc:
+            bad.append(f"{f.relative_to(site)}:{exc.lineno}: {exc.msg}")
+print("\n".join(bad))
+PY
+) || fail "[9/9] check_code_compiles_and_imports" "the compile sweep did not run"
+[ -z "$bad" ] || { echo "$bad" | head -20; fail "[9/9] check_code_compiles_and_imports" "$(echo "$bad" | wc -l) upstream files do not compile on $(python3 -V)"; }
+out=$(hpy 'import importlib
+for m in ("tools.toolsets", "tools.deferral", "tools.mcp.manager", "tools.mcp.transport",
+          "tools.mcp.handlers", "tools.builtin.files.tool", "terminal_backends.local",
+          "hermes_cli.model_switch", "hermes_cli.model_switch_providers", "hermes_cli.config",
+          "hermes_cli.providers", "hermes_cli.auth", "hermes_cli.plugins", "pm.environments",
+          "agent.models_dev", "agent.relay_runtime", "gateway.run", "cron.scheduler", "yaml"):
+    importlib.import_module(m)
+print("modules import")' 2>&1) || { echo "$out" | tail -5; fail "[9/9] check_code_compiles_and_imports" "see above"; }
+echo "      $out"
+echo "PASS [9/9] check_code_compiles_and_imports"
+echo "gate-upstream: all 9 checks passed"
 CONTAINER

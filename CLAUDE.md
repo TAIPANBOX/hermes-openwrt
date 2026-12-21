@@ -362,8 +362,8 @@ any other `RELEASE`, and the next publish drops `24.10/` from the feed.
     `resolve.py` builds it as that derivation does (`HERMES_NIX_BUILD=1`), constrains every
     library to upstream's `uv.lock` at that commit, and walks the dependency graph without
     entering an excluded name; an exclusion upstream no longer resolves stops the build.
-    The Telegram delta is computed through the same resolution. Skills, optional skills,
-    locales and the MCP catalogue ship under `/usr/share/hermes-agent` and are found
+    The Telegram delta is computed through the same resolution. Skills, optional skills
+    and locales ship under `/usr/share/hermes-agent` and are found
     through upstream's `HERMES_BUNDLED_*` variables, set in `/usr/lib/hermes-agent/hermes-env`
     for the launcher and `hermes-login`; `HERMES_MANAGED` is deliberately not set, since
     upstream then blocks its own config writes. The package records its upstream in
@@ -1412,7 +1412,10 @@ any other `RELEASE`, and the next publish drops `24.10/` from the feed.
     other `sk-ant-` key. Upstream's own credential pool classifies by the same prefix. The hook is on the
     import, not an import of upstream's code from `hermes-start`, because main.py sets up its environment
     before it imports anything of upstream's. It fails closed: an upstream whose key test is not where the hook
-    expects stops the start. The package has no sign-in to Anthropic with a subscription, so an OAuth token in
+    expects stops the start. `@claude` 2026-12-20, 1.0.8-r1: upstream now classifies the Console key families
+    (`sk-ant-api`, `-usr`, `-svc`, `-admin`) as API keys itself (#133856), so the hook is removed from
+    `hermes-start` with its four mutants, which survived once upstream held the behaviour; the gate's check
+    below is unchanged and is what holds this invariant now. The package has no sign-in to Anthropic with a subscription, so an OAuth token in
     a key file, which only works as a Bearer, keeps the identity it needs and is the operator's own choice.
     Not covered: a process that is not started through `hermes-start` (the unlock plugin's and the helpers'
     own python makes no Anthropic call). (gate: `scripts/gate-runtime.sh`
@@ -1493,3 +1496,49 @@ It makes no model API call. Test credentials are synthetic. Host tools are not i
     `test_api_mode_unset_leaves_the_mode_to_the_host`,
     `test_api_mode_upstream_does_not_know_or_the_host_overrides_stops_the_start`; gate:
     `scripts/gate-runtime.sh`)
+
+39. `@decided 2026-12-20` (paraphrased): the package moves to the newest Hermes and fixes the scheduled-job
+    hang (#35) and the reasoning refusal (#36) there; this supersedes the 2026-10-28 decision to stay on
+    0.21.5. `@claude` 2026-12-20, how (1.0.8-r1, Telegram add-on 1.0.8-r1): Hermes 1.0.8 declares
+    Python up to 3.14 but marks 48 of its own requirements `python_version >= '3.14'`; `resolve.py build`
+    strips that marker before the wheel is built, so the router's 3.13 installs them, and stops if one
+    is left. The wheel says 1.0.6 (`HERMES_WHEEL_VERSION`) while the tag says 1.0.8; the version Hermes
+    reports comes from `site-packages/install-stamp.json`, which `build.sh` writes naming the pinned
+    commit. No library needs a newer version than 1.0.8's lock (`HERMES_LIBRARY_FIXES` is empty).
+    PyYAML ships at its locked version as the package's own requirement (`HERMES_PACKAGE_REQS`): 1.0
+    moved to ruamel.yaml and the package's code reads config.yaml with PyYAML.
+    Start-up reads nothing the agent can write: since 1.0 upstream's start puts the environment
+    `$HERMES_HOME/installs/<key>/facts.json` names first on `sys.path` unless an install-state folder is
+    named, so `hermes-env`, which `/usr/bin/hermes` sources for the gateway and every shell use, sets
+    `HERMES_INSTALL_STATE_DIR` to `/tmp/hermes-install-state-<uid>`: the process keeps its locks there,
+    so it is the running user's own, made 0700; root moves anything else found under the name aside
+    by one rename (never a recursive delete), and makes the agent's own folder the same way before
+    `/usr/bin/hermes`, `hermes-login` or the gateway wrapper's helpers drop to it (a tool the agent
+    runs reads the folder too); Python's per-user site directory, which is under the data directory,
+    is never read (`PYTHONNOUSERSITE=1` in `hermes-env` and `-s` in the launcher),
+    and any other user's start is refused if it is a link, another user's, of other modes, or in a /tmp that is shared without the sticky bit (in the gateway's
+    sandbox /tmp is the agent's own and emptied at every start). runtime-check refuses a `.env`
+    naming it (gate: `scripts/gate-upstream.sh` `check_install_state_named`, which also plants a link
+    and requires it moved aside; teeth: three faults in `scripts/teeth-upstream.sh`). Upstream's code compiles on 3.13 and every module the
+    package imports resolves (gate: `check_code_compiles_and_imports`, two teeth faults).
+    A model endpoint that never answers ends the turn (#35): upstream's cron limit counts inactivity and
+    every retry, backoff and network wait counts as activity, so the bridge writes
+    `agent.offline_wait_minutes: 0`, `agent.auto_recovery_cycles: 0` and the main provider's
+    `request_timeout_seconds` and `stale_timeout_seconds` from `hermes.main.request_timeout` (default
+    120, 5 to 600; the test measures five seconds, at most thirty requests and three minutes), hands the same limit to upstream's `HERMES_API_TIMEOUT`, `HERMES_STREAM_READ_TIMEOUT`
+    and the three stale-stream variables, which hold whichever provider a turn resolves to (an endpoint
+    on the LAN otherwise gets 1800 s, upstream taking it for a slow local model), and the init hands `hermes.main.cron_timeout` (default 600) to `HERMES_CRON_TIMEOUT`
+    (test: `test_a_turn_on_a_silent_endpoint_ends_and_says_so`). A model that refuses a reasoning setting
+    is never sent one (#36): `hermes.main.reasoning` (auto, off, low, medium, high; default auto) writes
+    `model_overrides.<uci|custom>.<model>.supports_reasoning: false` under auto for the gpt-4o, gpt-4.1
+    and gpt-3.5 families and under off for any model, or `agent.reasoning_effort` for a level (tests:
+    `test_a_model_that_refuses_reasoning_is_never_asked_for_it`, `test_reasoning_follows_uci`,
+    `test_a_provider_sections_model_that_refuses_reasoning_is_never_asked_for_it`; each provider
+    section's model is covered as the main one is). From 1.0 `hermes chat`, `hermes -z` and a
+    scheduled job run from a shell reach the gateway over its loopback API: the bridge writes
+    `gateway.api_port` from `hermes.main.gateway_api_port` (default 8762, 1024 to 65535) and
+    `hermes-net` opens that port alone to the agent's user (tests:
+    `test_the_gateway_api_listens_on_the_port_uci_names`, `test_mcp_and_gateway_stay_reachable`). A data
+    directory from 0.21.5-r29 keeps the operator's prompt, the turn limit and the model entry through
+    the bridge, a turn and upstream's own migration to its current schema (test:
+    `test_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote`).

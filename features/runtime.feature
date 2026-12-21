@@ -992,3 +992,41 @@ Feature: What is set on the router is what the gateway runs with
     When upstream builds the environment of a command the agent runs
     Then API_SERVER_KEY is not in it
     # -> check_agent_terminal_is_not_handed_the_console_key
+
+  Scenario: a model endpoint that never answers does not hold a scheduled job for hours
+    Given a model endpoint that takes the connection and never answers, and a request limit of five seconds
+    When a turn runs
+    Then it ends within three minutes instead of waiting for the network or climbing a recovery ladder, the endpoint is asked at most thirty times, and the job is reported as failed
+    And the service hands the default limit of 120 seconds to upstream's own timeout settings
+    And a request limit outside 5 to 600 seconds refuses the start and leaves the configuration as it was
+    # -> check_a_turn_on_a_silent_endpoint_ends_and_says_so
+
+  Scenario: a model that refuses a reasoning setting is never sent one
+    Given gpt-4o-mini behind an endpoint that answers 400 to any request carrying a reasoning setting, and reasoning left at auto
+    When a turn runs
+    Then no request carries a reasoning setting, the first included, and the turn answers
+    # -> check_a_model_that_refuses_reasoning_is_never_asked_for_it
+
+  Scenario: the owner chooses whether the model reasons
+    Given hermes.main.reasoning set to a level, then to off, then back to auto
+    When the bridge writes the configuration each time
+    Then a level is asked on every request, off marks the model as taking none, auto takes back what the others wrote, and any other value refuses the start
+    # -> check_reasoning_follows_uci
+
+  Scenario: a second provider's model that refuses reasoning is never asked for it
+    Given a provider section whose model is gpt-4o-mini, and reasoning left at auto
+    When the bridge writes the configuration
+    Then that model is marked as taking no reasoning setting, and a level set later takes the mark back
+    # -> check_a_provider_sections_model_that_refuses_reasoning_is_never_asked_for_it
+
+  Scenario: the gateway's own API listens on the port the router's settings name
+    Given hermes.main.gateway_api_port, or its default 8762
+    When the bridge writes the configuration
+    Then the gateway listens on that loopback port, which the agent's network limits open, and a value that is not a port from 1024 refuses the start and leaves the configuration as it was
+    # -> check_the_gateway_api_listens_on_the_port_uci_names
+
+  Scenario: a router upgraded from 0.21.5-r29 keeps what it wrote
+    Given a data directory written by 0.21.5-r29, with the operator's own prompt
+    When the 1.0 package starts, a turn runs, and upstream's own configuration migration runs
+    Then the turn answers, and the prompt, the turn limit and the router's model entry are all still there
+    # -> check_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote

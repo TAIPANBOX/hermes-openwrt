@@ -46,7 +46,7 @@ UPSTREAM_SRC=${UPSTREAM_SRC:-/upstream-src}
 . "$UPSTREAM_SRC/upstream.env"
 # The verified archive of that commit, fetched on the host by package/upstream/fetch.sh.
 UPSTREAM_ARCHIVE=${UPSTREAM_ARCHIVE:?build.sh: UPSTREAM_ARCHIVE (the verified upstream archive) is required}
-export HERMES_VERSION HERMES_EXCLUDE HERMES_LIBRARY_FIXES
+export HERMES_VERSION HERMES_WHEEL_VERSION HERMES_EXCLUDE HERMES_LIBRARY_FIXES
 
 # Refuse to produce a package against the wrong libc. Silent success here would mean a
 # tree that only fails on the router, at import time, in front of a user.
@@ -88,7 +88,8 @@ mkdir -p "$SITE" "$OUT/usr/bin" "$OUT/usr/sbin" "$OUT/etc/init.d" "$OUT/etc/conf
 UP=/tmp/hermes-upstream
 rm -rf "$UP"
 WHEEL=$(python3 "$UPSTREAM_SRC/resolve.py" build "$UPSTREAM_ARCHIVE" "$UP")
-python3 "$UPSTREAM_SRC/resolve.py" closure "$UP" "$EXTRAS" > "$UP/closure.txt"
+# shellcheck disable=SC2086 # a space-separated list of requirements, by design
+python3 "$UPSTREAM_SRC/resolve.py" closure "$UP" "$EXTRAS" $HERMES_PACKAGE_REQS > "$UP/closure.txt"
 
 # --only-binary=:all: turns "no wheel for this target" into a build failure rather than
 # a source build that would need a compiler the router image does not have. --no-deps
@@ -106,16 +107,26 @@ python3 -m pip install \
 # Node builds for the dashboard and the terminal UI, neither of which a router runs.
 SHARE="$OUT/usr/share/hermes-agent"
 mkdir -p "$SHARE"
-for d in skills optional-skills locales optional-mcps; do
+for d in skills optional-skills locales; do
 	[ -d "$UP/src/$d" ] || { echo "build.sh: upstream archive has no $d/" >&2; exit 1; }
 	cp -R "$UP/src/$d" "$SHARE/$d"
 done
 find "$SHARE" -type d \( -name __pycache__ -o -name index-cache \) -exec rm -rf {} + 2>/dev/null || true
 cp "$SRC/files/hermes-env" "$OUT/usr/lib/hermes-agent/hermes-env" && chmod 0644 "$OUT/usr/lib/hermes-agent/hermes-env"
 
+# The install stamp upstream reads its own version from since 1.0 (pm/paths.py
+# install_stamp_path: beside pm/, so in site-packages). Without it `hermes --version` prints
+# vunknown. updateMechanism external: the package manager owns updates, never upstream's
+# updater. Shape after upstream's own Nix stamp (nix/hermes-agent.nix, schema 2).
+cat > "$SITE/install-stamp.json" <<STAMP
+{"schemaVersion": 2, "commit": "$HERMES_COMMIT", "commitDate": null, "branch": null, "dirty": false, "builtAt": null, "baseVersion": "$HERMES_VERSION", "displayVersion": "$HERMES_VERSION", "distance": 0, "tag": "$HERMES_TAG", "source": "build", "distribution": null, "updateMechanism": "external", "payload": "bootstrap"}
+STAMP
+chmod 0644 "$SITE/install-stamp.json"
+
 # Which upstream this package carries, for anyone on the router and for gate-upstream.
 cat > "$OUT/usr/lib/hermes-agent/upstream" <<UPSTREAM
 version=$HERMES_VERSION
+wheel_version=$HERMES_WHEEL_VERSION
 tag=$HERMES_TAG
 commit=$HERMES_COMMIT
 archive_sha256=$HERMES_TARBALL_SHA256
@@ -198,7 +209,7 @@ cat > "$OUT/usr/bin/hermes" <<'LAUNCHER'
 # it is not on the system python path, so nothing else on the router can be broken by
 # what Hermes depends on, and Hermes cannot be broken by what the router installs.
 SITE=/usr/lib/hermes-agent/site-packages
-# Where upstream's skills, locales and MCP catalogue live; see the file itself.
+# Where upstream's skills and locales live, and the install-state folder; see the file itself.
 . /usr/lib/hermes-agent/hermes-env
 # Hermes's data on a USB stick (hermes-usb): a command pointed at the data directory from a root
 # shell, as the README's `HERMES_HOME=/srv/hermes hermes cron create ...` is, refuses rather than
@@ -226,8 +237,10 @@ fi
 if [ "$(id -u)" = 0 ] && [ -z "${HERMES_OPENWRT_AS_ROOT:-}" ]; then
 	dir=${HERMES_HOME:-${HOME:-/root}/.hermes}
 	if [ -d "$dir" ] && [ "$(ls -ldn "$dir" | awk '{print $3}')" = "$(id -u hermes 2>/dev/null)" ]; then
-		PYTHONPATH="$SITE${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 \
-		exec /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes /usr/bin/python3 /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
+		# The agent's own install-state folder, not root's (see hermes-env).
+		HERMES_INSTALL_STATE_DIR=$(hermes_install_state_for hermes) || { echo "hermes: cannot make the agent's install-state folder" >&2; exit 1; }
+		PYTHONPATH="$SITE${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 HERMES_INSTALL_STATE_DIR="$HERMES_INSTALL_STATE_DIR" \
+		exec /usr/bin/python3 -I -B /usr/libexec/hermes-drop hermes /usr/bin/python3 -s /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
 	fi
 fi
 # Bytecode is shipped with the package, so writing more of it at runtime can only put
@@ -237,7 +250,7 @@ fi
 # a stack its tool turns fit in before any of upstream's code runs: musl's default of 128 KiB is not
 # enough, and a turn with a tool died with SIGSEGV on it (r25). See the file itself.
 PYTHONPATH="$SITE${PYTHONPATH:+:$PYTHONPATH}" PYTHONDONTWRITEBYTECODE=1 \
-exec /usr/bin/python3 /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
+exec /usr/bin/python3 -s /usr/lib/hermes-agent/hermes-start "$SITE/hermes_cli/main.py" "$@"
 LAUNCHER
 chmod 0755 "$OUT/usr/bin/hermes"
 

@@ -18,6 +18,8 @@ def main() -> int:
                  "TELEGRAM_BOT_TOKEN", "OPENWRT_MCP_TOKEN",
                  "TELEGRAM_ALLOWED_USERS", "TELEGRAM_ALLOW_ALL_USERS", "TELEGRAM_HOME_CHANNEL",
                  "HERMES_DISABLE_LAZY_INSTALLS",
+                 # Names the folder start-up reads nothing from (see hermes-env).
+                 "HERMES_INSTALL_STATE_DIR",
                  # Upstream's API server starts on API_SERVER_KEY alone; the console's questions are
                  # the init's to turn on (hermes.api), and the wrapper sets these only after this
                  # check, so a .env naming any of them refuses the start.
@@ -101,6 +103,19 @@ def main() -> int:
                 raise RuntimeConflict("upstream Authorization header conflicts with the UCI credential")
     except Exception as exc:  # noqa: BLE001 - never print upstream exceptions containing secrets
         message = str(exc) if isinstance(exc, RuntimeConflict) else type(exc).__name__
+        if not isinstance(exc, RuntimeConflict):
+            # Where it was raised and, for a missing or unreadable file, which one: a path and a
+            # code location, never a value, so an operator can act on it without a secret leaking.
+            tb = exc.__traceback__
+            while tb is not None and tb.tb_next is not None:
+                tb = tb.tb_next
+            if tb is not None:
+                message += f" at {tb.tb_frame.f_code.co_filename.rsplit('site-packages/', 1)[-1]}:{tb.tb_lineno}"
+            # Only a file error's path (an HTTP error's "filename" is its URL, which may carry a
+            # key), as repr so a newline in a name cannot forge a log line, and cut short.
+            if isinstance(exc, (FileNotFoundError, PermissionError, IsADirectoryError, NotADirectoryError)) \
+                    and isinstance(exc.filename, str) and exc.filename:
+                message += ", " + repr(exc.filename)[:160]
         sys.stderr.write(f"hermes-runtime: startup refused ({message}); operator configuration preserved\n")
         return 1
     return 0

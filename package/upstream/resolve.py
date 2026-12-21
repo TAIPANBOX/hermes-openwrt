@@ -13,7 +13,7 @@ Why a wheel is built here at all
 Upstream stopped publishing to PyPI after 0.19.0, and from 0.21 its setup.py refuses to
 build a wheel or sdist unless HERMES_NIX_BUILD=1, the flag its own Nix derivation sets.
 That derivation is the packaging upstream supports: a wheel of the Python packages, with
-skills, locales and the MCP catalogue shipped beside it and found through HERMES_BUNDLED_*
+skills and locales (and, until 1.0, the MCP catalogue) shipped beside it and found through HERMES_BUNDLED_*
 variables. build.sh reproduces that layout; this file produces the wheel the same way.
 
 Why the versions come from uv.lock
@@ -106,6 +106,34 @@ def retarget_pins(pyproject: Path, fixes: dict[str, str]) -> None:
     pyproject.write_text(text)
 
 
+PY314 = "python_version >= '3.14'"
+
+
+def strip_py314_markers(pyproject: Path) -> None:
+    """Drop the `python_version >= '3.14'` conjunct from every requirement.
+
+    From 1.0 upstream supports only Python 3.14 and marks every core requirement with that
+    conjunct, keeping `requires-python` open below it only so old installs can reach their
+    update step. OpenWrt 25.12 ships 3.13, where those markers are false: pip would install
+    Hermes with no dependencies at all. The package runs on 3.13 (gate-upstream.sh imports
+    what the router loads), so the conjunct is removed from the metadata only; every other
+    marker (platform, extra, a `< '3.14'` one) is left as upstream wrote it.
+    """
+    text = pyproject.read_text()
+    before = text.count(PY314)
+    for old, new in ((f"; {PY314}\"", '"'), (f"{PY314} and ", ""), (f" and {PY314}", "")):
+        text = text.replace(old, new)
+    project = tomllib.loads(text)["project"]
+    specs = list(project.get("dependencies", []))
+    for group in project.get("optional-dependencies", {}).values():
+        specs.extend(group)
+    left = [s for s in specs if PY314 in s]
+    if left:
+        die(f"pyproject.toml still requires Python 3.14 in {left[0]!r}; cannot strip that shape")
+    pyproject.write_text(text)
+    print(f"resolve.py: {before - text.count(PY314)} python_version >= '3.14' markers stripped", file=sys.stderr)
+
+
 # ---------------------------------------------------------------- build
 
 def build(archive: str, workdir: str) -> None:
@@ -125,9 +153,10 @@ def build(archive: str, workdir: str) -> None:
 
     with open(src / "pyproject.toml", "rb") as fh:
         version = tomllib.load(fh)["project"]["version"]
-    want = os.environ.get("HERMES_VERSION")
+    want = os.environ.get("HERMES_WHEEL_VERSION") or os.environ.get("HERMES_VERSION")
     if want and version != want:
         die(f"archive declares hermes-agent {version}, upstream.env pins {want}")
+    strip_py314_markers(src / "pyproject.toml")
     fixes = library_fixes()
     retarget_pins(src / "pyproject.toml", fixes)
 
@@ -226,6 +255,10 @@ def closure(workdir: str, extras: str, extra_reqs: list[str]) -> None:
             if active(req, ex, env):
                 todo.append((canonicalize_name(req.name), set(req.extras)))
 
+    floor = int(os.environ.get("HERMES_MIN_CLOSURE", "60"))
+    if len(reached) < floor:
+        die(f"only {len(reached)} packages reached from hermes-agent (floor {floor}): "
+            "its requirements' markers are false on this interpreter")
     unreached = sorted(set(dists) - reached)
     print(f"resolve.py: {len(dists)} resolved, {len(reached)} shipped; left out with "
           f"HERMES_EXCLUDE={' '.join(sorted(drop)) or '-'}: {' '.join(unreached) or 'nothing'}",
