@@ -743,8 +743,8 @@ mutants = [
      'this change has come to the router\'s chat: tap Approve on it and send your PIN and the ',
      'this change has come to the router\'s chat: send /unlock with your PIN and the ',
      'test_owner_note_says_the_router_chat_approves'),
-    ("the agent's threads keep musl's stack", 'hermes-start', '    threading.stack_size(THREAD_STACK)\n',
-     '    pass\n', 'test_tool_turn_completes_in_a_chat_and_in_a_scheduled_job'),
+    # From 1.0 a plain tool turn fits musl's default stack (that mutant survived on 1.0.8); deep input
+    # still does not, so the mutant below is what holds the 4 MiB.
     ("the agent's threads keep musl's stack, deep input", 'hermes-start', '    threading.stack_size(THREAD_STACK)\n',
      '    pass\n', 'test_agent_threads_have_room_for_deep_input'),
     ('a stack the tool turn fits in but deep input does not', 'hermes-start', 'THREAD_STACK = 4 * 1024 * 1024\n',
