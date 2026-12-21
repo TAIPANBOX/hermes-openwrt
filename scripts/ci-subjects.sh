@@ -52,7 +52,7 @@ legs_for() {
 		scripts/gate-usb.sh|scripts/teeth-usb.sh) echo "$USB" ;;
 		scripts/gate-runtime.sh|scripts/test-runtime.py|scripts/teeth-runtime.py) echo runtime ;;
 		scripts/gate-package.sh|scripts/teeth.sh) echo "core teeth" ;;
-		scripts/gate-upstream.sh|scripts/teeth-upstream.sh|scripts/gate-telegram.sh|scripts/teeth-telegram.sh|scripts/gate-relabel.sh|scripts/teeth-relabel.sh|scripts/gate-apk-owner.sh|scripts/teeth-apk-owner.sh|scripts/gate-feed.sh)
+		scripts/gate-upstream.sh|scripts/teeth-upstream.sh|scripts/gate-telegram.sh|scripts/teeth-telegram.sh|scripts/gate-relabel.sh|scripts/teeth-relabel.sh|scripts/gate-apk-owner.sh|scripts/teeth-apk-owner.sh|scripts/gate-apk-size.sh|scripts/teeth-apk-size.sh|scripts/gate-feed.sh)
 			echo core ;;
 		*) echo all ;;
 	esac

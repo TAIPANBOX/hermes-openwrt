@@ -1548,3 +1548,11 @@ It makes no model API call. Test credentials are synthetic. Host tools are not i
     directory from 0.21.5-r29 keeps the operator's prompt, the turn limit and the model entry through
     the bridge, a turn and upstream's own migration to its current schema (test:
     `test_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote`).
+
+40. `@decided 2026-12-21` (paraphrased): CI checks the size of every package, so a package too big for
+    the feed stops the build instead of the publish. `@claude` 2026-12-21, how: the feed is served from
+    git and GitHub refuses a pushed file over 100 MiB; 1.0.8-r1 reached 100.74 MB and a signed, gated
+    feed was refused at publish. Every built package must be at most 98 MiB, 2 MiB of warning under
+    GitHub's limit (gate: `scripts/gate-apk-size.sh` in the core suite, which prints each package's
+    slack; teeth: `scripts/teeth-apk-size.sh`, a sparse file one byte over refused for its size, the
+    limit itself and the 1.0.8-r1 size passing, no package "measured nothing").
