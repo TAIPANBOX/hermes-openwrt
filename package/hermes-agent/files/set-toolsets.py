@@ -322,6 +322,7 @@ PROFILES = ("owner", "assistant", "root", "admin")
 
 # The unlock plugin's name in plugins.enabled (its entry point's name, see build.sh).
 UNLOCK_PLUGIN = "openwrt-unlock"
+VERSION_KEY = "_config_version"
 UNLOCK_MARKER = "_openwrt_unlock_managed"
 # Upstream's per-plugin consent to start a gateway turn (hermes_cli/plugins.py inject_message).
 INJECTION_KEY = "allow_gateway_injection"
@@ -452,6 +453,35 @@ def _uci_providers(raw: str) -> dict:
     return wanted
 
 
+def _to_current_schema(config: dict, fresh: bool) -> None:
+    """Give a config.yaml that names no version upstream's current one, once.
+
+    Up to 1.1.1-r1 this bridge wrote the file with no `_config_version`. Upstream reads that as older
+    than its version 12 and skips every migration, at every start (Flint 2, 2026-12-25). A new file is
+    current by definition. An older one first gets the steps upstream keeps for a file without a
+    version, planned in memory: this bridge is the file's one writer, and .env is not touched. A
+    version already there is upstream's to change. A failure leaves the file without a version, so the
+    next start tries again, and never stops this one.
+    """
+    if VERSION_KEY in config:
+        return
+    try:
+        from hermes_cli.config_defaults import DEFAULT_CONFIG
+        latest = DEFAULT_CONFIG[VERSION_KEY]
+        if not fresh:
+            from hermes_cli.config_migrations import plan_migrations
+            plan = plan_migrations(config, 0, target_ver=latest, unversioned=True, config_only=True)
+            if plan.failed_step is not None or plan.refused_reason is not None:
+                raise RuntimeError
+            migrated = dict(plan.document)
+            config.clear()
+            config.update(migrated)
+        config[VERSION_KEY] = latest
+    except Exception as exc:  # noqa: BLE001 - upstream's own code; its text may hold operator values
+        sys.stderr.write(f"hermes-config: config.yaml stays without a schema version ({type(exc).__name__}); "
+                         "the next start tries again\n")
+
+
 def main() -> int:
     if len(sys.argv) not in (3, 4, 6, 7):
         sys.stderr.write(
@@ -495,6 +525,7 @@ def main() -> int:
         # human-added comment or a hand-typed quoting style is never destroyed by a
         # run that would not otherwise have changed anything.
         original = copy.deepcopy(config)
+        _to_current_schema(config, fresh=not config)
         platforms = config.setdefault("platform_toolsets", {})
         if not isinstance(platforms, dict):
             raise TypeError("platform_toolsets must be a mapping")

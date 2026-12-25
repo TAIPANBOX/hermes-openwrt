@@ -27,10 +27,10 @@ esac
 . "$(cd "$(dirname "$0")/../upstream" && pwd)/upstream.env"
 # r1 (1.0.8): the add-on follows the base to Hermes 1.0.8.
 # r1 (1.1.1): and to Hermes 1.1.1.
-PKGREL=${PKGREL:-1}
+PKGREL=${PKGREL:-2}
 # Must match the base package's own PKGREL when the two are published together, because
 # the dependency below is expressed against the upstream version rather than this.
-BASE_PKGREL=${BASE_PKGREL:-1}
+BASE_PKGREL=${BASE_PKGREL:-2}
 
 SRC=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SRC/../.." && pwd)

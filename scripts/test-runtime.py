@@ -1385,6 +1385,76 @@ procd_close_service
         self.assertEqual(self.config(), bridged)
 
 
+    def upstream_boot_migration(self):
+        # What upstream's gateway does with config.yaml at every start (hermes_cli/post_update.py).
+        probe = ("import json; from hermes_cli.post_update import step_migrate_config; "
+                 "print(json.dumps(step_migrate_config()))")
+        result = subprocess.run(["python3", "-c", probe], env=self.env, check=False,
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout.splitlines()[-1])
+
+    def latest_schema(self):
+        from hermes_cli.config_defaults import DEFAULT_CONFIG
+        return DEFAULT_CONFIG["_config_version"]
+
+    def test_a_new_configuration_carries_upstreams_schema_version(self):
+        # Without it upstream reads the file as older than its version 12 and skips every migration,
+        # at every start: Flint 2, 2026-12-25, "config migration skipped".
+        self.assertEqual(self.bridge_with().returncode, 0)
+        self.assertEqual(self.config().get("_config_version"), self.latest_schema())
+        self.assertNotIn("voice", self.config(), "a new file is no old installation")
+        self.assertEqual(self.upstream_boot_migration(), {"ok": True, "skipped": "up-to-date"})
+
+    def test_a_configuration_earlier_packages_never_stamped_is_migrated_once(self):
+        # Packages up to 1.1.1-r1 wrote config.yaml with no version. Upstream's own steps for such a
+        # file run once, and what the operator wrote stays.
+        old = {"operator_note": "kept", "agent": {"system_prompt": "Answer in one line.", "max_turns": 20},
+               "model": {"max_tokens": 1234}}
+        (self.home / "config.yaml").write_text(yaml.safe_dump(old))
+        result = self.bridge_with()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        after = self.config()
+        self.assertEqual(after.get("_config_version"), self.latest_schema())
+        # Upstream's step 58: a file from before the live voice engine keeps the chained one.
+        self.assertEqual(after.get("voice"), {"voice_chat_mode": "chained"})
+        self.assertEqual(after["operator_note"], "kept")
+        self.assertEqual(after["agent"]["system_prompt"], "Answer in one line.")
+        self.assertEqual(after["model"]["max_tokens"], 1234)
+        self.assertEqual(self.upstream_boot_migration(), {"ok": True, "skipped": "up-to-date"})
+        before = (self.home / "config.yaml").read_bytes()
+        self.assertEqual(self.bridge_with().returncode, 0)
+        self.assertEqual((self.home / "config.yaml").read_bytes(), before)
+
+    def test_a_version_the_file_already_names_is_upstreams_to_change(self):
+        for version in (5, 33):
+            with self.subTest(version=version):
+                (self.home / "config.yaml").write_text(yaml.safe_dump({"_config_version": version}))
+                self.assertEqual(self.bridge_with().returncode, 0)
+                self.assertEqual(self.config()["_config_version"], version)
+
+    def test_a_migration_that_fails_does_not_stop_the_start(self):
+        # The file then stays without a version, so the next start tries again.
+        faults = {"raises": "raise RuntimeError('operator-canary')",
+                  "a step failed": "return dataclasses.replace(real(*a, **k), failed_step=43)"}
+        for name, body in faults.items():
+            with self.subTest(fault=name):
+                (self.home / "config.yaml").write_text(yaml.safe_dump({"operator_note": "kept"}))
+                bridge = str(FILES / "set-toolsets.py")
+                script = ("import dataclasses, runpy, sys\nimport hermes_cli.config_migrations as m\n"
+                          f"real = m.plan_migrations\ndef broken(*a, **k):\n    {body}\n"
+                          f"m.plan_migrations = broken\nsys.argv = {[bridge, str(self.home), 'memory']!r}\n"
+                          f"runpy.run_path({bridge!r}, run_name='__main__')\n")
+                result = subprocess.run(["python3", "-c", script], env=self.env, check=False,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("schema", result.stderr)
+                self.assertNotIn("operator-canary", result.stderr)
+                after = self.config()
+                self.assertNotIn("_config_version", after)
+                self.assertEqual(after["operator_note"], "kept")
+                self.assertEqual(after["platform_toolsets"]["telegram"], ["memory"])
+
     # ---- The owner profile: no root, and the router only through openwrt-mcp ----
 
     def bridge(self, profile, factor=None, mcp="", tools="file,terminal,memory", packages=None):

@@ -1030,3 +1030,27 @@ Feature: What is set on the router is what the gateway runs with
     When the 1.0 package starts, a turn runs, and upstream's own configuration migration runs
     Then the turn answers, and the prompt, the turn limit and the router's model entry are all still there
     # -> check_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote
+
+  Scenario: a new router's configuration names Hermes's current schema
+    Given a router with no Hermes configuration yet
+    When the bridge writes it
+    Then it carries upstream's current schema version, so upstream's later migrations run on it
+    # -> check_a_new_configuration_carries_upstreams_schema_version
+
+  Scenario: a configuration written without a version is brought up to date once
+    Given a config.yaml that a package up to 1.1.1-r1 wrote, with the operator's own settings in it
+    When the bridge runs at the next start
+    Then upstream's steps for such a file have run, the version is there, the operator's settings are unchanged, and another start changes nothing
+    # -> check_a_configuration_earlier_packages_never_stamped_is_migrated_once
+
+  Scenario: a version the file already names is left to upstream
+    Given a config.yaml that names its schema version
+    When the bridge runs
+    Then the version is the same
+    # -> check_a_version_the_file_already_names_is_upstreams_to_change
+
+  Scenario: a migration that fails does not stop the agent
+    Given a config.yaml with no version, and an upstream migration that raises or stops at a step
+    When the bridge runs
+    Then the router's settings are applied, one line says so, and the file stays without a version so the next start tries again
+    # -> check_a_migration_that_fails_does_not_stop_the_start
