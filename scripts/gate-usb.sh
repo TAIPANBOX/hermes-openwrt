@@ -273,7 +273,8 @@ for last; do :; done
 # once in 256 runs, and then nothing is spoiled and the gate goes red for no fault of hermes-usb.
 f=$(find "$last" -name s3.json | head -n 1)
 if [ -n "$f" ]; then
-	b=$(dd if="$f" bs=1 skip=100 count=1 2>/dev/null | od -An -tu1 | tr -d ' ')
+	b=$(hexdump -v -s 100 -n 1 -e '1/1 "%u"' "$f") # no od in OpenWrt's BusyBox
+	[ -n "$b" ] || { echo "badcp: the byte could not be read, nothing spoiled" >&2; exit 1; }
 	printf "\\$(printf %o $(( (b + 1) % 256 )))" | dd of="$f" bs=1 seek=100 conv=notrunc 2>/dev/null
 fi
 exit 0
