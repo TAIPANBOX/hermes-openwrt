@@ -283,7 +283,8 @@ hand_over_data_dir() {
 # The UCI statements for one agent's policies, in the order openwrt-mcp has to see them:
 # it takes the FIRST policy of a client that covers every scope of a call, so the narrow
 # read grants come first, each tool in a policy of its own so that one tool's scope globs
-# cannot widen another's, and the two change policies, which ask for the second factor on
+# cannot widen another's (ubus_call and ubus_read share one: the same pairs, and an openwrt-mcp
+# with no ubus_read, up to 0.5.0.13, takes the name and does nothing with it), and the two change policies, which ask for the second factor on
 # everything they grant, last: uci_apply and uci_confirm on MCP_CHANGE_UCI only, each apply rolled
 # back unless the agent confirms it, and ubus_call on MCP_CHANGE_UBUS only. With no factor configured neither is
 # written, so a change finds no policy at all ("no policy grants").
@@ -307,7 +308,7 @@ mcp_policy_batch() {
 	# The router's own chat approves (router): to openwrt-mcp that is approvals on, whoever answers.
 	[ "$approvals" != router ] || approvals=on
 	set -f
-	printf 'set openwrt-mcp.%sread_ubus=policy\nset openwrt-mcp.%sread_ubus.client=%s\nadd_list openwrt-mcp.%sread_ubus.tools=ubus_call\n' "$prefix" "$prefix" "$client" "$prefix"
+	printf 'set openwrt-mcp.%sread_ubus=policy\nset openwrt-mcp.%sread_ubus.client=%s\nadd_list openwrt-mcp.%sread_ubus.tools=ubus_call\nadd_list openwrt-mcp.%sread_ubus.tools=ubus_read\n' "$prefix" "$prefix" "$client" "$prefix" "$prefix"
 	for scope in $MCP_READ_UBUS; do printf "add_list openwrt-mcp.%sread_ubus.scopes='%s'\n" "$prefix" "$scope"; done
 	printf 'set openwrt-mcp.%sread_uci=policy\nset openwrt-mcp.%sread_uci.client=%s\nadd_list openwrt-mcp.%sread_uci.tools=uci_get\n' "$prefix" "$prefix" "$client" "$prefix"
 	for scope in $read_uci; do printf "add_list openwrt-mcp.%sread_uci.scopes='%s'\n" "$prefix" "$scope"; done

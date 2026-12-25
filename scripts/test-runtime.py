@@ -1426,6 +1426,19 @@ procd_close_service
         self.assertEqual(self.bridge_with().returncode, 0)
         self.assertEqual((self.home / "config.yaml").read_bytes(), before)
 
+    def test_a_migration_never_repairs_what_the_operator_wrote_wrong(self):
+        # Upstream's steps replace a section of the wrong type. The bridge refuses it by name instead,
+        # and the file stays as the operator left it.
+        for section, value in (("agent", "not-a-mapping"), ("agent", {"disabled_toolsets": "not-a-list"}),
+                               ("plugins", "not-a-mapping"), ("plugins", {"enabled": "one"})):
+            with self.subTest(section=section, value=value):
+                content = yaml.safe_dump({section: value})
+                (self.home / "config.yaml").write_text(content)
+                result = self.bridge("assistant" if section == "agent" else "owner", factor="pin")
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertIn(section, result.stderr)
+                self.assertEqual((self.home / "config.yaml").read_text(), content)
+
     def test_a_version_the_file_already_names_is_upstreams_to_change(self):
         for version in (5, 33):
             with self.subTest(version=version):
@@ -2783,7 +2796,7 @@ print(json.dumps({"cron": sent(cron), "chat": sent(chat), "cron_platform": cron.
                                            "hermes_unit_read_log", "hermes_unit_change",
                                            "hermes_unit_change_ubus"])
         self.assertEqual([line for line in lines if line.startswith("openwrt-mcp.mine")], mine)
-        for name, tool in (("read_ubus", "ubus_call"), ("read_uci", "uci_get"), ("read_log", "logread")):
+        for name, tool in (("read_ubus", "ubus_call' 'ubus_read"), ("read_uci", "uci_get"), ("read_log", "logread")):
             body = section(lines, f"hermes_unit_{name}")
             self.assertEqual(body["client"], "'hermes-unit'")
             self.assertEqual(body["tools"], f"'{tool}'")
@@ -2945,7 +2958,7 @@ def refused(obj, method, tool="ubus_call"):
 print(json.dumps({
     "reads": {m: refused("netryx", m) for m in json.loads(os.environ["READS"])},
     "others": {name: refused(*name.split(".", 1)) for name in json.loads(os.environ["OTHERS"])},
-    "tools": {t: refused("netryx", "status", t) for t in ("uci_apply", "uci_confirm", "exec", "apk_add", "ubus_list", "uci_get")},
+    "tools": {t: refused("netryx", "status", t) for t in ("uci_apply", "uci_confirm", "exec", "apk_add", "ubus_list", "uci_get", "ubus_read")},
 }))
 """
         others = ["netryx.serve", "netryx.set", "netryx.reload", "netryx.devices2", "netryx.*", "system.reboot",
@@ -2964,7 +2977,7 @@ print(json.dumps({
         # every change tool is refused.
         self.assertEqual({t: bool(answer["tools"][t]) for t in answer["tools"]},
                          {"uci_apply": True, "uci_confirm": True, "exec": True, "apk_add": True,
-                          "ubus_list": False, "uci_get": False})
+                          "ubus_list": False, "uci_get": False, "ubus_read": False})
 
     # ---- Questions from netryx, the router's console (hermes.api) ----
     # netryx shows the owner a stretch of traffic and asks the agent on the same router what it was. The
@@ -3570,7 +3583,7 @@ uci commit hermes
                 # (and, since r16, the approval section the change policies name, which is not a policy)
                 self.assertEqual(list(policies), ["read_ubus", "read_uci", "read_log", "approval", "change", "change_ubus"])
                 read_ubus, read_uci = policies["read_ubus"], policies["read_uci"]
-                self.assertEqual(read_ubus["tools"], ["ubus_call"])
+                self.assertEqual(read_ubus["tools"], ["ubus_call", "ubus_read"])
                 self.assertEqual(read_uci["tools"], ["uci_get"])
                 for read in (read_ubus, read_uci):
                     self.assertNotIn("mfa_tools", read)
@@ -3602,12 +3615,25 @@ uci commit hermes
                 self.assertFalse(covers(policies["change_ubus"]["scopes"], "rc.list"))
                 self.assertFalse(covers(policies["change_ubus"]["scopes"], "service.list"))
 
+    def test_owner_note_speaks_of_a_terminal_only_to_an_agent_that_has_one(self):
+        for tools, has in (("file,terminal,memory", True), ("hermes-telegram", True), ("", True),
+                           ("file,web,memory,skills,clarify", False)):
+            with self.subTest(tools=tools):
+                (self.home / "config.yaml").unlink(missing_ok=True)
+                self.assertEqual(self.bridge("owner", factor="pin", tools=tools).returncode, 0)
+                prompt = self.config()["agent"]["system_prompt"]
+                self.assertEqual("use your own terminal" in prompt, has)
+                self.assertEqual("Your terminal runs in a sandbox" in prompt, has)
+                self.assertEqual("You have no terminal" in prompt, not has)
+                self.assertIn("Look at the router's state with ubus_read", prompt)
+
     def test_owner_note_says_how_to_read_a_service_and_its_settings(self):
         # The same run on 2026-10-09: having started three services it could not see, the agent told
         # the owner it could not confirm any was running. The owner note says where a service's state
         # and a package's settings are read, and that a start is not confirmed until rc list says
         # running, whatever the factor, and the gateway loads it.
-        sentences = ("Read a service's state with ubus_call on rc list",
+        sentences = ("Look at the router's state with ubus_read where you have it",
+                     "Read a service's state with rc list",
                      "whether the service is enabled and running",
                      "a package's settings with uci_get on its config",
                      "never tell the owner a service started until rc list says it is running")

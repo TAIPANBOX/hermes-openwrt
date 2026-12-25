@@ -1573,7 +1573,12 @@ It makes no model API call. Test credentials are synthetic. Host tools are not i
     `test_a_new_configuration_carries_upstreams_schema_version`,
     `test_a_configuration_earlier_packages_never_stamped_is_migrated_once`,
     `test_a_version_the_file_already_names_is_upstreams_to_change`,
-    `test_a_migration_that_fails_does_not_stop_the_start`).
+    `test_a_migration_that_fails_does_not_stop_the_start`). Upstream's steps replace a section of the wrong
+    type; the bridge refuses the file and names the section instead
+    (`test_a_migration_never_repairs_what_the_operator_wrote_wrong`). The same release grants openwrt-mcp's
+    `ubus_read` beside `ubus_call` on the same reads, and the note sends the agent to it: it can change
+    nothing, so a gateway that labels untrusted text can leave it open. The note speaks of a terminal only
+    to an agent that has one.
 
 40. `@decided 2026-12-21` (paraphrased): CI checks the size of every package, so a package too big for
     the feed stops the build instead of the publish. `@claude` 2026-12-21, how: the feed is served from

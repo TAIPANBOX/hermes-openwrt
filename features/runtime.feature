@@ -425,9 +425,16 @@ Feature: What is set on the router is what the gateway runs with
     And the gateway loads all of it as its system prompt, while assistant and root carry none of it
     # -> check_owner_note_teaches_section_names_port_forwards_and_reading_back
 
+  Scenario: an agent with no terminal is not told to use one
+    Given the owner profile, with and without the terminal among its tools
+    Then only an agent that has a terminal is told to run diagnostics in it
+    And one that has none is told so
+    # -> check_owner_note_speaks_of_a_terminal_only_to_an_agent_that_has_one
+
   Scenario: the owner profile tells the agent how to read a service's state and a package's settings
     Given the owner profile, whatever the second factor
-    Then the agent is told to read a service's state with rc list, giving its name, which answers whether it is enabled and running
+    Then the agent is told to look at the router with ubus_read, which changes nothing and stays allowed when ubus_call is refused
+    And to read a service's state with rc list, giving its name, which answers whether it is enabled and running
     And to read a package's settings with uci_get on its config
     And never to tell the owner a service started until rc list says it is running
     And the gateway loads it as its system prompt, while assistant and root carry none of it
@@ -1042,6 +1049,12 @@ Feature: What is set on the router is what the gateway runs with
     When the bridge runs at the next start
     Then upstream's steps for such a file have run, the version is there, the operator's settings are unchanged, and another start changes nothing
     # -> check_a_configuration_earlier_packages_never_stamped_is_migrated_once
+
+  Scenario: a migration never repairs what the operator wrote wrong
+    Given a config.yaml with no version and a section of the wrong type
+    When the bridge runs
+    Then the start is refused, the section is named, and the file is as the operator left it
+    # -> check_a_migration_never_repairs_what_the_operator_wrote_wrong
 
   Scenario: a version the file already names is left to upstream
     Given a config.yaml that names its schema version

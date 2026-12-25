@@ -131,11 +131,16 @@ ASSISTANT_NOTE = ("You run on an OpenWrt router in its assistant profile. You ha
 OWNER_NOTE = ("You run on an OpenWrt router as an unprivileged user. You can read the router's "
               "state, interfaces and log through the openwrt tools without asking anyone. Change "
               "the router only through those tools, never by editing its files or running "
-              "commands that reconfigure it. For network diagnostics (ping, traceroute, nslookup, "
+              "commands that reconfigure it. ")
+OWNER_NOTE_TERMINAL = ("For network diagnostics (ping, traceroute, nslookup, "
               "ip, ifconfig) use your own terminal: they work there as your user. "
               "Your terminal runs in a sandbox with no /etc/config, /var or ubus, so never look for "
-              "the router's settings, log or services there: read them with the openwrt tools. "
-              "Read a service's state with ubus_call on rc list, giving its name (it answers "
+              "the router's settings, log or services there: read them with the openwrt tools. ")
+OWNER_NOTE_NO_TERMINAL = ("You have no terminal, so you cannot ping or trace a route yourself: say so, and say what "
+              "the router's state and log show. ")
+OWNER_NOTE_ROUTER = ("Look at the router's state with ubus_read where you have it: it can change nothing, and it "
+              "stays allowed when ubus_call is refused. "
+              "Read a service's state with rc list, giving its name (it answers "
               "whether the service is enabled and running), and a package's settings with uci_get "
               "on its config; never tell the owner a service started until rc list says it is "
               "running. "
@@ -227,15 +232,25 @@ PACKAGE_GRANTS = ("off", "granted")
 NETWORKS = ("limited", "open")
 
 
-def _note_for(profile, factor: str, packages: bool = False, approvals=None, network=None):
+def _has_terminal(raw: str) -> bool:
+    """Whether the toolsets UCI names give a terminal: by name, in one of upstream's own bundles, or by
+    naming none, which leaves upstream's default."""
+    names = [name.strip() for name in raw.split(",") if name.strip()]
+    return not names or any(name in ("terminal", "all", "*") or name.startswith("hermes-") for name in names)
+
+
+def _note_for(profile, factor: str, packages: bool = False, approvals=None, network=None,
+              terminal: bool = True):
     """The note a profile puts in agent.system_prompt, or None when it puts none. approvals is
     "on" or "off" in the owner profile with a factor, and None where held changes do not arise.
-    network is what the init passes as HERMES_OPENWRT_NETWORK, and None says nothing either way."""
+    network is what the init passes as HERMES_OPENWRT_NETWORK, and None says nothing either way. terminal is
+    whether the agent has one."""
     if profile == "assistant":
         text = ASSISTANT_NOTE
     elif profile == "owner":
         locked = OWNER_NOTE_LOCKED_ROUTER if approvals == "router" else OWNER_NOTE_LOCKED
-        text = OWNER_NOTE + (OWNER_NOTE_NO_FACTOR if factor == "none" else locked)
+        text = OWNER_NOTE + (OWNER_NOTE_TERMINAL if terminal else OWNER_NOTE_NO_TERMINAL) + OWNER_NOTE_ROUTER
+        text += (OWNER_NOTE_NO_FACTOR if factor == "none" else locked)
         if packages:
             text += OWNER_NOTE_PACKAGES
         if factor != "none" and approvals == "on":
@@ -453,6 +468,13 @@ def _uci_providers(raw: str) -> dict:
     return wanted
 
 
+def _retyped(before, after) -> bool:
+    """Whether a step turned a value the operator wrote into a mapping or a list it was not."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        return any(_retyped(before[key], after[key]) for key in before if key in after)
+    return before is not None and isinstance(after, (dict, list)) and not isinstance(before, type(after))
+
+
 def _to_current_schema(config: dict, fresh: bool) -> None:
     """Give a config.yaml that names no version upstream's current one, once.
 
@@ -460,7 +482,9 @@ def _to_current_schema(config: dict, fresh: bool) -> None:
     than its version 12 and skips every migration, at every start (Flint 2, 2026-12-25). A new file is
     current by definition. An older one first gets the steps upstream keeps for a file without a
     version, planned in memory: this bridge is the file's one writer, and .env is not touched. A
-    version already there is upstream's to change. A failure leaves the file without a version, so the
+    version already there is upstream's to change. Upstream repairs a section of the wrong type by
+    replacing it; here that is a failure, so the checks below refuse the file and name the section. The one
+    exception is a model given as a bare name, which both accept. A failure leaves the file without a version, so the
     next start tries again, and never stops this one.
     """
     if VERSION_KEY in config:
@@ -474,6 +498,9 @@ def _to_current_schema(config: dict, fresh: bool) -> None:
             if plan.failed_step is not None or plan.refused_reason is not None:
                 raise RuntimeError
             migrated = dict(plan.document)
+            if any(_retyped(config[key], migrated.get(key)) for key in config
+                   if not (key == "model" and isinstance(config[key], str))):
+                raise TypeError
             config.clear()
             config.update(migrated)
         config[VERSION_KEY] = latest
@@ -780,7 +807,8 @@ def main() -> int:
             if network is not None and network not in NETWORKS:
                 raise ValueError("HERMES_OPENWRT_NETWORK must be limited or open")
             mcp_on = len(sys.argv) >= 4 and bool(sys.argv[3])
-            note = _note_for(profile, factor, packages_on, approvals if mcp_on else None, network)
+            note = _note_for(profile, factor, packages_on, approvals if mcp_on else None, network,
+                             terminal=_has_terminal(raw))
             agent_cfg = config.get("agent")
             if agent_cfg is None and note:
                 agent_cfg = config["agent"] = {}

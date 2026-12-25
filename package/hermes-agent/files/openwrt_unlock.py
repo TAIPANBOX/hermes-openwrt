@@ -738,7 +738,7 @@ def _drop_stale_notes(text: str) -> str:
 
 # What a read-only caller may do through openwrt-mcp: the tools that read, and ubus_call only
 # for the methods the init lists as reads. Everything else is a change, and an unknown tool is one.
-_READ_TOOLS = {"ubus_list", "uci_get", "logread", "status", "action_status"}
+_READ_TOOLS = {"ubus_list", "ubus_read", "uci_get", "logread", "status", "action_status"}
 _BRIDGE = "tool_call"
 _PREFIX = "mcp__openwrt__"
 

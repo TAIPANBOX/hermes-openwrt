@@ -71,6 +71,16 @@ mutants = [
      '    if False:', 'test_a_version_the_file_already_names_is_upstreams_to_change'),
     ('a step that failed is stamped as done', 'set-toolsets.py', 'if plan.failed_step is not None or plan',
      'if plan', 'test_a_migration_that_fails_does_not_stop_the_start'),
+    ('a migration repairs what the operator wrote wrong', 'set-toolsets.py',
+     '                raise TypeError\n            config.clear()', '                pass\n            config.clear()',
+     'test_a_migration_never_repairs_what_the_operator_wrote_wrong'),
+    ('an agent with no terminal told to use one', 'set-toolsets.py', 'terminal=_has_terminal(raw))', 'terminal=True)',
+     'test_owner_note_speaks_of_a_terminal_only_to_an_agent_that_has_one'),
+    ('no grant for the tool that only reads', 'hermes-agent.init',
+     'add_list openwrt-mcp.%sread_ubus.tools=ubus_read\\n\' "$prefix" "$prefix" "$client" "$prefix" "$prefix"',
+     '\' "$prefix" "$prefix" "$client" "$prefix"', 'test_service_state_and_package_settings_are_reads'),
+    ('a scheduled job refused the tool that only reads', 'openwrt_unlock.py', '"ubus_list", "ubus_read", "uci_get"',
+     '"ubus_list", "uci_get"', 'test_scheduled_job_may_read_netryx_but_still_cannot_change_anything'),
     ('a failed migration stops the start', 'set-toolsets.py',
      '        sys.stderr.write(f"hermes-config: config.yaml stays without a schema version',
      '        raise\n        sys.stderr.write(f"hermes-config: config.yaml stays without a schema version',
@@ -244,8 +254,8 @@ mutants = [
      '        elif profile in ("owner", "root", "admin"):', '        elif profile in ("root", "admin"):',
      'test_owner_profile_keeps_tools_and_its_note_follows_the_factor'),
     ("owner's note ignores the factor", 'set-toolsets.py',
-     '        text = OWNER_NOTE + (OWNER_NOTE_NO_FACTOR if factor == "none" else locked)',
-     '        text = OWNER_NOTE + locked',
+     '        text += (OWNER_NOTE_NO_FACTOR if factor == "none" else locked)',
+     '        text += locked',
      'test_owner_profile_keeps_tools_and_its_note_follows_the_factor'),
     ('a factor that is none of them accepted', 'set-toolsets.py',
      '            if factor not in FACTORS:', '            if False:',
@@ -476,7 +486,7 @@ mutants = [
      "\"$prefix\" \"$prefix\" \"$client\" \"$prefix\" \"$prefix\"",
      'test_service_state_and_package_settings_are_reads'),
     ('the owner note without how to read a service and its settings', 'set-toolsets.py',
-     '              "Read a service\'s state with ubus_call on rc list, giving its name (it answers "\n'
+     '              "Read a service\'s state with rc list, giving its name (it answers "\n'
      '              "whether the service is enabled and running), and a package\'s settings with uci_get "\n'
      '              "on its config; never tell the owner a service started until rc list says it is "\n'
      '              "running. "\n',
