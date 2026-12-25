@@ -296,7 +296,7 @@ one of a client that covers a call:
 
 | policy | grants | unlock |
 |---|---|---|
-| `hermes_main_read_ubus` | `ubus_call`, by method: `system.board`, `system.info`, `network.interface.dump`, `network.interface.*.status`, `network.device.status`, `iwinfo.devices`, `iwinfo.info`, `iwinfo.assoclist`, `dhcp.ipv6leases`, `luci-rpc.getDHCPLeases`, `luci-rpc.getHostHints`, `luci-rpc.getNetworkDevices`, and since 0.21.5-r14 `rc.list` (per service: enabled, running) | none |
+| `hermes_main_read_ubus` | `ubus_call`, and `ubus_read` where openwrt-mcp has it, by method: `system.board`, `system.info`, `network.interface.dump`, `network.interface.*.status`, `network.device.status`, `iwinfo.devices`, `iwinfo.info`, `iwinfo.assoclist`, `dhcp.ipv6leases`, `luci-rpc.getDHCPLeases`, `luci-rpc.getHostHints`, `luci-rpc.getNetworkDevices`, and since 0.21.5-r14 `rc.list` (per service: enabled, running) | none |
 | `hermes_main_read_uci` | `uci_get` on every config, from an openwrt-mcp that redacts (below); otherwise on `system`, `dhcp`, `firewall` and `network`'s loopback, globals, lan and wan sections | none |
 | `hermes_main_read_log` | `logread` | none |
 | `hermes_main_change` | `uci_apply`, `uci_confirm` on `network` (WireGuard included), `wireless`, `firewall`, `dhcp` and `system`, each apply rolled back unless the agent confirms it | the factor |
@@ -705,7 +705,7 @@ the bridge enables it in the owner profile only, in `plugins.enabled`, and takes
 `plugins.disabled` there. It is Python standard library only, and what fails on the secret
 path drops the message: Hermes lets a message proceed when a hook raises, so nothing on that
 path raises. A scheduled job cannot change the router even while a window is open: a
-`pre_tool_call` hook refuses `uci_apply`, `uci_confirm` and any `ubus_call` outside the
+`pre_tool_call` hook refuses `uci_apply`, `uci_confirm` and any `ubus_call` or `ubus_read` outside the
 read list, for a run Hermes marks as scheduled. That holds for a subagent the job hands
 the change to: on a Brume 2 on 2026-10-04, with a window open, a job limited to one run
 (`--repeat 1`) delegated a `uci_apply` to a subagent (synchronously, as Hermes 0.21.5 runs
@@ -847,7 +847,7 @@ llm-gateway and DNS, and nothing else ([above](#what-the-agents-own-connections-
 What such a question can do is decided by the agent's side, not by what the caller says. The turn runs
 as Hermes runs an API turn: it is bound to the platform `api_server` in the thread that runs it, and
 the unlock plugin's `pre_tool_call` hook, which already refuses a scheduled job's changes, refuses that
-turn everything but openwrt-mcp's reads (`uci_get`, `logread`, `status`, `ubus_list`, `action_status`,
+turn everything but openwrt-mcp's reads (`uci_get`, `logread`, `status`, `ubus_list`, `ubus_read`, `action_status`,
 and `ubus_call` on the read list, netryx's six reads among them). So `uci_apply`, `uci_confirm`, a
 service restart, `apk_add`, the terminal, code, every file tool, memory, skills, `send_message`, jobs and
 subagents are refused, even while you have changes unlocked, and nothing the caller sends changes that. The route also names every

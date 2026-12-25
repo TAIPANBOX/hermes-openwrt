@@ -425,9 +425,16 @@ Feature: What is set on the router is what the gateway runs with
     And the gateway loads all of it as its system prompt, while assistant and root carry none of it
     # -> check_owner_note_teaches_section_names_port_forwards_and_reading_back
 
+  Scenario: an agent with no terminal is not told to use one
+    Given the owner profile, with and without the terminal among its tools
+    Then only an agent that has a terminal is told to run diagnostics in it
+    And one that has none is told so
+    # -> check_owner_note_speaks_of_a_terminal_only_to_an_agent_that_has_one
+
   Scenario: the owner profile tells the agent how to read a service's state and a package's settings
     Given the owner profile, whatever the second factor
-    Then the agent is told to read a service's state with rc list, giving its name, which answers whether it is enabled and running
+    Then the agent is told to look at the router with ubus_read, which changes nothing and stays allowed when ubus_call is refused
+    And to read a service's state with rc list, giving its name, which answers whether it is enabled and running
     And to read a package's settings with uci_get on its config
     And never to tell the owner a service started until rc list says it is running
     And the gateway loads it as its system prompt, while assistant and root carry none of it
@@ -1030,3 +1037,57 @@ Feature: What is set on the router is what the gateway runs with
     When the 1.0 package starts, a turn runs, and upstream's own configuration migration runs
     Then the turn answers, and the prompt, the turn limit and the router's model entry are all still there
     # -> check_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote
+
+  Scenario: a new router's configuration names Hermes's current schema
+    Given a router with no Hermes configuration yet
+    When the bridge writes it
+    Then it carries upstream's current schema version, so upstream's later migrations run on it
+    # -> check_a_new_configuration_carries_upstreams_schema_version
+
+  Scenario: a configuration written without a version is brought up to date once
+    Given a config.yaml that a package up to 1.1.1-r1 wrote, with the operator's own settings in it
+    When the bridge runs at the next start
+    Then upstream's steps for such a file have run, the version is there, the operator's settings are unchanged, and another start changes nothing
+    # -> check_a_configuration_earlier_packages_never_stamped_is_migrated_once
+
+  Scenario: a migration never repairs what the operator wrote wrong
+    Given a config.yaml with no version and a section of the wrong type
+    When the bridge runs
+    Then the start is refused, the section is named, and the file is as the operator left it
+    # -> check_a_migration_never_repairs_what_the_operator_wrote_wrong
+
+  Scenario: a section of the wrong type is named, its value never printed
+    Given a config.yaml with no version and a wrong value in a section the router's settings do not touch
+    When the bridge runs
+    Then the start goes on, one line names the section, and the value stays in the file and out of the output
+    # -> check_a_section_of_the_wrong_type_the_bridge_does_not_write_is_named
+
+  Scenario: the file an earlier package wrote keeps everything and gains the version
+    Given the whole config.yaml the bridge writes, without its version
+    When the bridge runs at the next start
+    Then the file is the same but for the version and upstream's one setting for older files
+    # -> check_the_file_an_earlier_package_wrote_keeps_everything_and_gains_the_version
+
+  Scenario: a model given as a bare name is migrated
+    Given a config.yaml with no version whose model is only a name
+    When the bridge runs
+    Then the version is there and the name is kept
+    # -> check_a_model_given_as_a_bare_name_is_migrated
+
+  Scenario: upstream's next migration steps leave what the router wrote
+    Given a config.yaml at the schema this package ships
+    When upstream's own migration runs inside the gateway
+    Then the toolsets, servers, plugins and agent settings are those the router wrote
+    # -> check_upstreams_next_steps_leave_what_the_router_wrote
+
+  Scenario: a version the file already names is left to upstream
+    Given a config.yaml that names its schema version
+    When the bridge runs
+    Then the version is the same
+    # -> check_a_version_the_file_already_names_is_upstreams_to_change
+
+  Scenario: a migration that fails does not stop the agent
+    Given a config.yaml with no version, and an upstream migration that raises or stops at a step
+    When the bridge runs
+    Then the router's settings are applied, one line says so, and the file stays without a version so the next start tries again
+    # -> check_a_migration_that_fails_does_not_stop_the_start

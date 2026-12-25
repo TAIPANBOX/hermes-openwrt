@@ -736,8 +736,8 @@ def _drop_stale_notes(text: str) -> str:
 
 # ---------------------------------------------------------------- scheduled jobs cannot change
 
-# What a read-only caller may do through openwrt-mcp: the tools that read, and ubus_call only
-# for the methods the init lists as reads. Everything else is a change, and an unknown tool is one.
+# What a read-only caller may do through openwrt-mcp: the tools that read, and ubus_call and
+# ubus_read only for the methods the init lists as reads, whatever openwrt-mcp's own list holds. Everything else is a change, and an unknown tool is one.
 _READ_TOOLS = {"ubus_list", "uci_get", "logread", "status", "action_status"}
 _BRIDGE = "tool_call"
 _PREFIX = "mcp__openwrt__"
@@ -790,11 +790,11 @@ def _refuses(tool_name: str, args: dict):
     short = name[len(_PREFIX):]
     if short in _READ_TOOLS:
         return None
-    if short == "ubus_call":
+    if short in ("ubus_call", "ubus_read"):
         scope = "%s.%s" % ((arguments or {}).get("object", ""), (arguments or {}).get("method", ""))
         if any(fnmatch.fnmatchcase(scope, pattern) for pattern in _read_ubus()):
             return None
-        return "ubus_call " + scope
+        return short + " " + scope
     return short
 
 

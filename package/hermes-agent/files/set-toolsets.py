@@ -100,6 +100,7 @@ leaves `providers` untouched; set and empty removes the entries this package wro
 from __future__ import annotations
 
 import copy
+import logging
 import os
 import re
 import sys
@@ -131,11 +132,16 @@ ASSISTANT_NOTE = ("You run on an OpenWrt router in its assistant profile. You ha
 OWNER_NOTE = ("You run on an OpenWrt router as an unprivileged user. You can read the router's "
               "state, interfaces and log through the openwrt tools without asking anyone. Change "
               "the router only through those tools, never by editing its files or running "
-              "commands that reconfigure it. For network diagnostics (ping, traceroute, nslookup, "
+              "commands that reconfigure it. ")
+OWNER_NOTE_TERMINAL = ("For network diagnostics (ping, traceroute, nslookup, "
               "ip, ifconfig) use your own terminal: they work there as your user. "
               "Your terminal runs in a sandbox with no /etc/config, /var or ubus, so never look for "
-              "the router's settings, log or services there: read them with the openwrt tools. "
-              "Read a service's state with ubus_call on rc list, giving its name (it answers "
+              "the router's settings, log or services there: read them with the openwrt tools. ")
+OWNER_NOTE_NO_TERMINAL = ("You have no terminal, so you cannot ping or trace a route yourself: say so, and say what "
+              "the router's state and log show. ")
+OWNER_NOTE_ROUTER = ("Look at the router's state with ubus_read where you have it: it can change nothing, and it "
+              "stays allowed when ubus_call is refused. "
+              "Read a service's state with that tool or ubus_call on rc list, giving its name (it answers "
               "whether the service is enabled and running), and a package's settings with uci_get "
               "on its config; never tell the owner a service started until rc list says it is "
               "running. "
@@ -227,15 +233,25 @@ PACKAGE_GRANTS = ("off", "granted")
 NETWORKS = ("limited", "open")
 
 
-def _note_for(profile, factor: str, packages: bool = False, approvals=None, network=None):
+def _has_terminal(toolsets) -> bool:
+    """Whether the toolsets UCI names give a terminal, as upstream resolves them: `debugging` and
+    `coding` do, `hermes-webhook` does not. None named is written as an empty list, which gives none."""
+    from tools.toolsets import resolve_toolset
+    return any("terminal" in resolve_toolset(name) for name in toolsets if name != "no_mcp")
+
+
+def _note_for(profile, factor: str, packages: bool = False, approvals=None, network=None,
+              terminal: bool = True):
     """The note a profile puts in agent.system_prompt, or None when it puts none. approvals is
     "on" or "off" in the owner profile with a factor, and None where held changes do not arise.
-    network is what the init passes as HERMES_OPENWRT_NETWORK, and None says nothing either way."""
+    network is what the init passes as HERMES_OPENWRT_NETWORK, and None says nothing either way. terminal is
+    whether the agent has one."""
     if profile == "assistant":
         text = ASSISTANT_NOTE
     elif profile == "owner":
         locked = OWNER_NOTE_LOCKED_ROUTER if approvals == "router" else OWNER_NOTE_LOCKED
-        text = OWNER_NOTE + (OWNER_NOTE_NO_FACTOR if factor == "none" else locked)
+        text = OWNER_NOTE + (OWNER_NOTE_TERMINAL if terminal else OWNER_NOTE_NO_TERMINAL) + OWNER_NOTE_ROUTER
+        text += (OWNER_NOTE_NO_FACTOR if factor == "none" else locked)
         if packages:
             text += OWNER_NOTE_PACKAGES
         if factor != "none" and approvals == "on":
@@ -322,6 +338,7 @@ PROFILES = ("owner", "assistant", "root", "admin")
 
 # The unlock plugin's name in plugins.enabled (its entry point's name, see build.sh).
 UNLOCK_PLUGIN = "openwrt-unlock"
+VERSION_KEY = "_config_version"
 UNLOCK_MARKER = "_openwrt_unlock_managed"
 # Upstream's per-plugin consent to start a gateway turn (hermes_cli/plugins.py inject_message).
 INJECTION_KEY = "allow_gateway_injection"
@@ -452,6 +469,53 @@ def _uci_providers(raw: str) -> dict:
     return wanted
 
 
+def _retyped(before, after) -> bool:
+    """Whether a step turned a value the operator wrote into a mapping or a list it was not."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        return any(_retyped(before[key], after[key]) for key in before if key in after)
+    return before is not None and isinstance(after, (dict, list)) and not isinstance(before, type(after))
+
+
+def _to_current_schema(config: dict, fresh: bool) -> None:
+    """Give a config.yaml that names no version upstream's current one, once.
+
+    Up to 1.1.1-r1 this bridge wrote the file with no `_config_version`. Upstream reads that as older
+    than its version 12 and skips every migration, at every start (Flint 2, 2026-12-25). A new file is
+    current by definition. An older one first gets the steps upstream keeps for a file without a
+    version, planned in memory: this bridge is the file's one writer, and .env is not touched. A
+    version already there is upstream's to change. Upstream repairs a section of the wrong type by
+    replacing it; here that is a failure that names the section, and the checks below refuse the file where
+    the section is one this bridge writes. A failure leaves the file without a version, so the next start
+    tries again, and never stops this one. Upstream logs a step's own error, and with no log set up that goes to stderr with whatever
+    value is in it, so its log is off while the steps run.
+    """
+    if VERSION_KEY in config:
+        return
+    try:
+        from hermes_cli.config_defaults import DEFAULT_CONFIG
+        latest = DEFAULT_CONFIG[VERSION_KEY]
+        if not fresh:
+            from hermes_cli.config_migrations import plan_migrations
+            logging.disable(logging.CRITICAL)
+            try:
+                plan = plan_migrations(config, 0, target_ver=latest, unversioned=True, config_only=True)
+            finally:
+                logging.disable(logging.NOTSET)
+            if plan.failed_step is not None or plan.refused_reason is not None:
+                raise RuntimeError
+            migrated = dict(plan.document)
+            wrong = [key for key in config if _retyped(config[key], migrated.get(key))]
+            if wrong:
+                sys.stderr.write(f"hermes-config: config.yaml: {wrong[0]!r} holds a value of the wrong type\n")
+                raise TypeError
+            config.clear()
+            config.update(migrated)
+        config[VERSION_KEY] = latest
+    except Exception as exc:  # noqa: BLE001 - upstream's own code; its text may hold operator values
+        sys.stderr.write(f"hermes-config: config.yaml stays without a schema version ({type(exc).__name__}); "
+                         "the next start tries again\n")
+
+
 def main() -> int:
     if len(sys.argv) not in (3, 4, 6, 7):
         sys.stderr.write(
@@ -495,6 +559,7 @@ def main() -> int:
         # human-added comment or a hand-typed quoting style is never destroyed by a
         # run that would not otherwise have changed anything.
         original = copy.deepcopy(config)
+        _to_current_schema(config, fresh=not config)
         platforms = config.setdefault("platform_toolsets", {})
         if not isinstance(platforms, dict):
             raise TypeError("platform_toolsets must be a mapping")
@@ -615,7 +680,7 @@ def main() -> int:
         # main model above and /model offers these beside it.
         raw_providers = os.environ.get("HERMES_OPENWRT_PROVIDERS")
         if raw_providers is not None:
-            wanted = _uci_providers(raw_providers)
+            uci_providers = _uci_providers(raw_providers)
             providers = config.get("providers")
             if providers is None:
                 providers = {}
@@ -627,9 +692,9 @@ def main() -> int:
                 return isinstance(entry, dict) and bool(KEY_ENV.match(str(entry.get("key_env") or "")))
 
             for name in list(providers):
-                if ours(providers[name]) and name not in wanted:
+                if ours(providers[name]) and name not in uci_providers:
                     del providers[name]
-            for name, entry in wanted.items():
+            for name, entry in uci_providers.items():
                 if name in providers and not ours(providers[name]) and providers[name] != entry:
                     raise ValueError(f"providers.{name} is operator-owned; rename it or the UCI provider section")
                 providers[name] = entry
@@ -749,7 +814,8 @@ def main() -> int:
             if network is not None and network not in NETWORKS:
                 raise ValueError("HERMES_OPENWRT_NETWORK must be limited or open")
             mcp_on = len(sys.argv) >= 4 and bool(sys.argv[3])
-            note = _note_for(profile, factor, packages_on, approvals if mcp_on else None, network)
+            note = _note_for(profile, factor, packages_on, approvals if mcp_on else None, network,
+                             terminal=_has_terminal(wanted))
             agent_cfg = config.get("agent")
             if agent_cfg is None and note:
                 agent_cfg = config["agent"] = {}
