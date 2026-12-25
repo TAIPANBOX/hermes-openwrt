@@ -485,9 +485,8 @@ def _to_current_schema(config: dict, fresh: bool) -> None:
     version, planned in memory: this bridge is the file's one writer, and .env is not touched. A
     version already there is upstream's to change. Upstream repairs a section of the wrong type by
     replacing it; here that is a failure that names the section, and the checks below refuse the file where
-    the section is one this bridge writes. The one exception is a model given as a bare name, which both
-    accept. A failure leaves the file without a version, so the next start tries again, and never stops
-    this one. Upstream logs a step's own error, and with no log set up that goes to stderr with whatever
+    the section is one this bridge writes. A failure leaves the file without a version, so the next start
+    tries again, and never stops this one. Upstream logs a step's own error, and with no log set up that goes to stderr with whatever
     value is in it, so its log is off while the steps run.
     """
     if VERSION_KEY in config:
@@ -505,8 +504,7 @@ def _to_current_schema(config: dict, fresh: bool) -> None:
             if plan.failed_step is not None or plan.refused_reason is not None:
                 raise RuntimeError
             migrated = dict(plan.document)
-            wrong = [key for key in config if _retyped(config[key], migrated.get(key))
-                     and not (key == "model" and isinstance(config[key], str))]
+            wrong = [key for key in config if _retyped(config[key], migrated.get(key))]
             if wrong:
                 sys.stderr.write(f"hermes-config: config.yaml: {wrong[0]!r} holds a value of the wrong type\n")
                 raise TypeError
