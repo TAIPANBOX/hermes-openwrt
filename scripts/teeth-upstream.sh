@@ -64,6 +64,9 @@ expect_red check_excluded_absent "nemo-relay back in the package"; n=$((n + 1))
 fresh; mkdir -p "$WORK/tree/$SITE/browser_harness"
 expect_red check_excluded_absent "browser-harness back in the package"; n=$((n + 1))
 
+fresh; mkdir -p "$WORK/tree/$SITE/quickjs_ng.libs"
+expect_red check_excluded_absent "quickjs-ng back in the package"; n=$((n + 1))
+
 fresh; mkdir -p "$WORK/tree/usr/share/hermes-agent/optional-skills/creative"
 echo x > "$WORK/tree/usr/share/hermes-agent/optional-skills/creative/SKILL.md"
 expect_red check_assets_resolve "optional skills back in the package"; n=$((n + 1))

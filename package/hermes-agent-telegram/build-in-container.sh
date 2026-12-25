@@ -26,6 +26,7 @@ esac
 # The upstream version, commit and exclusions come from one file; see package/upstream/.
 . "$(cd "$(dirname "$0")/../upstream" && pwd)/upstream.env"
 # r1 (1.0.8): the add-on follows the base to Hermes 1.0.8.
+# r1 (1.1.1): and to Hermes 1.1.1.
 PKGREL=${PKGREL:-1}
 # Must match the base package's own PKGREL when the two are published together, because
 # the dependency below is expressed against the upstream version rather than this.

@@ -18,7 +18,7 @@ that is what this repository does.
 
 ### Which Hermes, and from where
 
-The package carries **Hermes 1.0.8** (upstream tag `v1.0.8`; the wheel inside says 1.0.6, and the
+The package carries **Hermes 1.1.1** (upstream tag `v1.1.1`; the wheel inside says 1.0.6, and the
 version Hermes reports comes from the install stamp the build writes). Hermes 1.0 marks 48 of its
 own requirements for Python 3.14 only; the build removes that marker before the wheel is built, so
 they install on the router's 3.13, and a gate compiles all of upstream's code on 3.13. PyPI stops at 0.19.0,
@@ -30,7 +30,7 @@ build, so the package is built the way that Nix build does it:
 - every library at the version upstream's `uv.lock` names at that commit, not whatever
   PyPI serves that day, except the few with security advisories published after it: those
   ship at the version upstream's own lock moved to later, still on the router's Python 3.13
-  (`HERMES_LIBRARY_FIXES` in the same file; none at 1.0.8, whose lock already carries them);
+  (`HERMES_LIBRARY_FIXES` in the same file; none at 1.1.1, whose lock already carries them);
 - skills and the English and Ukrainian translations beside the wheel, under
   `/usr/share/hermes-agent`, found through the same `HERMES_BUNDLED_*` variables upstream's
   Nix wrapper sets.
@@ -39,7 +39,8 @@ Two upstream dependencies are left out, about 49 MB of an unpacked 278 MB: NVIDI
 runtime (`nemo-relay`), for which upstream falls back to a no-op host, and the HEIC/AVIF
 image decoder (`pillow-heif`), which upstream imports only if it is there. Everything else
 upstream depends on ships, apart from the browser toolsets' driver (`browser-harness`),
-since the router selection removes every browser toolset. Upstream's optional skills and its
+since the router selection removes every browser toolset, and the JavaScript engine of `computer_use`
+programs (`quickjs-ng`), desktop control that a router does not have. Upstream's optional skills and its
 other translations stay out as well, because GitHub refuses a feed file over 100 MiB and the
 1.0.8 package reached 100.74 MB with them. The router records what it carries in
 `/usr/lib/hermes-agent/upstream`, and `gate-upstream.sh` checks all of it.
