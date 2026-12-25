@@ -1275,6 +1275,11 @@ any other `RELEASE`, and the next publish drops `24.10/` from the feed.
     declared-tool scan no longer labels the listing suspected_injection (0.5.0.11 had two high findings, uci_get and
     uci_apply). No hermes-agent release goes with it.
 
+32b. `@claude` 2026-12-25: the pin moves to openwrt-mcp 0.5.0.13 (the fork's commit 6585a6a, the merge of its PR
+    #31, tag v0.5.0-taipanbox.13), in the same three places. It records an apply before the first commit and undoes
+    one nobody confirmed whatever the config holds by then, keeping a copy (`/etc/openwrt-mcp/rollback/kept-*`, 0600)
+    of what somebody else wrote. No hermes-agent release goes with it.
+
 32. `@claude` 2026-11-08, 0.21.5-r25: the package is gated beside openwrt-mcp 0.5.0.11 (the fork's commit
     ca97a09, the merge of its PR #25, tag v0.5.0-taipanbox.11, pinned in CI and `scripts/build-openwrt-mcp.sh`),
     which releases its PR #24: the bot takes the factor in one message or two, the agent is sent to the card, and

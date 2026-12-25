@@ -177,13 +177,15 @@ jobs:
       # the merge of the fork's PR #25 (version 0.5.0.11, tag v0.5.0-taipanbox.11), which releases its PR #24:
       # the router is told when the owner's chat changes (owner_bot_tells_the_router). Since then it is
       # 2577120, the merge of the fork's PR #28 (version 0.5.0.12, tag v0.5.0-taipanbox.12): the tool listing
-      # passes tokenfuse's poisoning scan, so a gateway no longer labels it suspected_injection. Before them, baf6669
+      # passes tokenfuse's poisoning scan, so a gateway no longer labels it suspected_injection. Now it is 6585a6a, the merge of
+      # the fork's PR #31 (version 0.5.0.13, tag v0.5.0-taipanbox.13): an apply nobody confirmed is undone
+      # whatever the config holds by then, also after a power cut at any step. Before them, baf6669
       # (v0.5.0-taipanbox.1). scripts/build-openwrt-mcp.sh holds the same commit and refuses another.
       - uses: actions/checkout@v7
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)
         with:
           repository: TAIPANBOX/openwrt-mcp
-          ref: 2577120228c9748486d7e6f3f7f5903071252479
+          ref: 6585a6a6915ca3a8df9ee6547a71071a48322b65
           path: openwrt-mcp-src
       - uses: actions/setup-go@v7
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)
