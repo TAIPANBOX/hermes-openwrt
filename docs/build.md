@@ -39,7 +39,8 @@ Two upstream dependencies are left out, about 49 MB of an unpacked 278 MB: NVIDI
 runtime (`nemo-relay`), for which upstream falls back to a no-op host, and the HEIC/AVIF
 image decoder (`pillow-heif`), which upstream imports only if it is there. Everything else
 upstream depends on ships, apart from the browser toolsets' driver (`browser-harness`),
-since the router selection removes every browser toolset. Upstream's optional skills and its
+since the router selection removes every browser toolset, and the JavaScript engine of `computer_use`
+programs (`quickjs-ng`), desktop control that a router does not have. Upstream's optional skills and its
 other translations stay out as well, because GitHub refuses a feed file over 100 MiB and the
 1.0.8 package reached 100.74 MB with them. The router records what it carries in
 `/usr/lib/hermes-agent/upstream`, and `gate-upstream.sh` checks all of it.

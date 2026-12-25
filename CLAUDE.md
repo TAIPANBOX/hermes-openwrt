@@ -1559,8 +1559,11 @@ It makes no model API call. Test credentials are synthetic. Host tools are not i
     `test_a_data_dir_from_0_21_5_r29_upgrades_and_keeps_what_the_router_wrote`).
     `@claude` 2026-12-25, 1.1.1 (package and Telegram add-on 1.1.1-r1): pinned to the commit the annotated
     tag v1.1.1 names; the wheel still says 1.0.6. Its lock adds one library, `quickjs-ng` (the engine for
-    `computer_use` plans, which a router does not use), shipped as the lock names it, and changes no other,
-    so `HERMES_LIBRARY_FIXES` stays empty.
+    `computer_use` programs, desktop control, which a router does not have) and changes no other, so
+    `HERMES_LIBRARY_FIXES` stays empty. The package leaves `quickjs-ng` out: with it the apk was
+    103,603,780 bytes on aarch64, over invariant 40's limit (1.0.8-r1: 98,681,808); upstream's
+    `tools/computer_use/program.py` reports programs unavailable without it (teeth: a fault in
+    `scripts/teeth-upstream.sh` puts it back).
 
 40. `@decided 2026-12-21` (paraphrased): CI checks the size of every package, so a package too big for
     the feed stops the build instead of the publish. `@claude` 2026-12-21, how: the feed is served from
