@@ -698,7 +698,8 @@ def check_owner_told_with_nobody_to_approve():
          "measured nothing: approvals are not off in this run")
     for _ in range(5):
         wrong_try_at_the_daemon()
-    told = wait_for(notices, "the allowed ids to be told of the tries", timeout=20)
+    # One message per id, sent one after the other: the first alone is not yet the whole notice.
+    told = wait_for(lambda: len(notices()) > 1 and notices(), "both allowed ids to be told of the tries", timeout=20)
     need(sorted(str(c["params"].get("chat_id")) for c in told) == sorted([str(OWNER), str(SECOND)]),
          "the notice went to %s" % [c["params"].get("chat_id") for c in told])
     return "with two ids allowed and no approver, approvals off, five wrong tries past the chat brought the notice to both"
