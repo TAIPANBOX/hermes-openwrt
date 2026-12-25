@@ -1561,3 +1561,12 @@ It makes no model API call. Test credentials are synthetic. Host tools are not i
     GitHub's limit (gate: `scripts/gate-apk-size.sh` in the core suite, which prints each package's
     slack; teeth: `scripts/teeth-apk-size.sh`, a sparse file one byte over refused for its size, the
     limit itself and the 1.0.8-r1 size passing, no package "measured nothing").
+
+41. `@decided 2026-12-25` (paraphrased): the longest CI jobs are brought down to about 20 minutes
+    without more jobs than needed, and no check disappears, weakens or becomes conditional.
+    `@claude` 2026-12-25, how: the runtime gate runs as three parts and each LuCI teeth quarter as
+    two, at once on the one runner (`scripts/run-parts.sh`), so no check is renamed and no job added.
+    A runtime part runs its tests on the clean product, the mutants whose named test is one of them,
+    and the same tests on the restored product (`scripts/runtime-parts.py`), so every test still runs
+    both times and every mutant once (gate: `scripts/gate-ci-parts.sh`, teeth:
+    `scripts/teeth-ci-parts.sh`, scenarios in `features/ci.feature`).

@@ -66,7 +66,8 @@ running system. Run them with `ARCH=aarch64_generic`, after the builds above.
 | anything, docs included | `./scripts/gate-scenarios-bound.sh` and `./scripts/gate-named-routers.sh` |
 
 The teeth scripts plant faults in the product and require the matching check to catch each
-one. The long ones take a shard, as CI runs them: `SHARD=0/4 ./scripts/teeth-usb.sh`.
+one. The long ones take a shard, as CI runs them: `SHARD=0/4 ./scripts/teeth-usb.sh`. CI also runs the runtime gate as three parts and each LuCI quarter
+as two, at once on one runner (`./scripts/run-parts.sh 3 ./scripts/gate-runtime.sh`).
 [docs/checks.md](docs/checks.md) describes every gate.
 
 ## What a pull request is held to

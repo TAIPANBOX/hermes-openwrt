@@ -10,12 +10,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = Path(os.environ['PRODUCT_FILES'])
+# TEETH_TESTS="test_a test_b" is one part of the suite (runtime-parts.py): only the mutants whose
+# named test is one of these run, and the restored product is checked by these tests.
+SHARE = os.environ.get('TEETH_TESTS', '').split()
 
 
 def run(test=None):
     command = [sys.executable, str(ROOT / 'scripts/test-runtime.py')]
     if test:
         command += ['RuntimeTests.' + test]
+    else:
+        command += ['RuntimeTests.' + name for name in SHARE]
     return subprocess.run(command, check=False, capture_output=True, text=True)
 
 
@@ -863,6 +868,18 @@ installed = {'set-toolsets.py': Path('/usr/libexec/hermes-set-toolsets'),
 # TEETH_ONLY="part of a title,another" runs just those mutants, for iterating on new ones; the
 # empty-discovery refusal and the restored-green run below still happen.
 only = [part for part in os.environ.get('TEETH_ONLY', '').split(',') if part]
+PINS_TEST = 'test_companions_are_built_from_the_commits_ci_pins'
+pins = not SHARE or PINS_TEST in SHARE
+everything = len(mutants)
+if SHARE:
+    mutants = [mutant for mutant in mutants if mutant[4] in SHARE]
+# TEETH_LIST=1 prints the faults this run would plant and stops, for gate-ci-parts.sh.
+if os.environ.get('TEETH_LIST'):
+    for title, _, _, _, test in mutants:
+        print(title + ' -> ' + test)
+    if pins:
+        print('the companion pins -> ' + PINS_TEST)
+    sys.exit(0)
 for title, filename, before, after, test in mutants:
     if only and not any(part in title for part in only):
         continue
@@ -887,14 +904,14 @@ for title, filename, before, after, test in mutants:
 
 # The companions' pins are repository files, read-only in this container, so their faults go into a
 # copy the test is pointed at. The commit in each case is the real one with its last digit changed.
-if not only or any(part in 'the pins' for part in only):
+if pins and (not only or any(part in 'the pins' for part in only)):
     with tempfile.TemporaryDirectory() as tmp:
         copies = ('.github/workflows/ci.yml', 'scripts/build-llm-gateway.sh', 'scripts/build-openwrt-mcp.sh')
         for rel in copies:
             (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, Path(tmp) / rel)
         os.environ['COMPANIONS_ROOT'] = tmp
-        test = 'test_companions_are_built_from_the_commits_ci_pins'
+        test = PINS_TEST
 
         def another(path, pattern):
             found = re.search(pattern, path.read_text(), re.M)
@@ -940,4 +957,6 @@ sys.stdout.write(restored.stdout)
 sys.stderr.write(restored.stderr)
 if restored.returncode:
     sys.exit('TEETH FAIL: restored product is not green')
-print(f'teeth: {len(mutants) + 6 if not only else "selected"} product mutations caught; empty discovery refused; green restored')
+caught = len(mutants) + (6 if pins else 0)
+of = f' (this part, of {everything + 6})' if SHARE else ''
+print(f'teeth: {caught if not only else "selected"} product mutations caught{of}; empty discovery refused; green restored')
