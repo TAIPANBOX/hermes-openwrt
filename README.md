@@ -19,7 +19,7 @@ routers.
 ![The agent runs on the router, the model runs elsewhere, and the router itself is reached through a narrow audited window](docs/hero.svg)
 
 **Current release** ([taipanbox.github.io/hermes-openwrt](https://taipanbox.github.io/hermes-openwrt/)):
-`hermes-agent` 1.0.8-r1, `openwrt-mcp` 0.5.0.12-r1, `luci-app-hermes` 0.21.5-r8,
+`hermes-agent` 1.0.8-r1, `openwrt-mcp` 0.5.0.13-r1, `luci-app-hermes` 0.21.5-r8,
 `hermes-agent-telegram` 1.0.8-r1. 1.0.8-r1 moves the agent to Hermes 1.0.8: a model endpoint that never
 answers no longer holds a scheduled job for an hour (one request is limited by `request_timeout`, default
 120 s), a model that refuses a reasoning setting is never sent one, and `hermes chat` from a shell gets

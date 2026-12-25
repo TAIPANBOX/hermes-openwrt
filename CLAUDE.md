@@ -1278,7 +1278,11 @@ any other `RELEASE`, and the next publish drops `24.10/` from the feed.
 32b. `@claude` 2026-12-25: the pin moves to openwrt-mcp 0.5.0.13 (the fork's commit 6585a6a, the merge of its PR
     #31, tag v0.5.0-taipanbox.13), in the same three places. It records an apply before the first commit and undoes
     one nobody confirmed whatever the config holds by then, keeping a copy (`/etc/openwrt-mcp/rollback/kept-*`, 0600)
-    of what somebody else wrote. No hermes-agent release goes with it.
+    of what somebody else wrote. No hermes-agent release goes with it. `@measured` 2026-12-25: published from the
+    packages of CI run 51779632007 (PR #124, tree equal to main f307b94; gh-pages `18ca80a`, gate-feed 3 of 3), the
+    other three packages equal to the feed before it file by file. The arm64 package in OpenWrt's 25.12.4 rootfs with
+    procd, the container killed after an apply nobody confirmed: 13 of 13 restored, a confirmed one kept. From the feed
+    onto a Flint 2 (0.5.0.12) and a Beryl AX (0.5.0.11), only that package moved, no config file changed, `/health` ok.
 
 32. `@claude` 2026-11-08, 0.21.5-r25: the package is gated beside openwrt-mcp 0.5.0.11 (the fork's commit
     ca97a09, the merge of its PR #25, tag v0.5.0-taipanbox.11, pinned in CI and `scripts/build-openwrt-mcp.sh`),
