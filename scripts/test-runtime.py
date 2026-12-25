@@ -1439,6 +1439,56 @@ procd_close_service
                 self.assertIn(section, result.stderr)
                 self.assertEqual((self.home / "config.yaml").read_text(), content)
 
+    def test_a_section_of_the_wrong_type_the_bridge_does_not_write_is_named(self):
+        content = {"voice": "operator-canary"}
+        (self.home / "config.yaml").write_text(yaml.safe_dump(content))
+        result = self.bridge_with()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("'voice' holds a value of the wrong type", result.stderr)
+        self.assertNotIn("operator-canary", result.stderr)
+        self.assertEqual(self.config()["voice"], "operator-canary")
+        self.assertNotIn("_config_version", self.config())
+
+    def test_the_file_an_earlier_package_wrote_keeps_everything_and_gains_the_version(self):
+        # The shape on a real router: the bridge's own file, whole, with the version taken out.
+        def start():
+            return self.bridge("owner", factor="pin", mcp="http://127.0.0.1:8730/mcp", tools="file,web,memory")
+        self.assertEqual(start().returncode, 0)
+        before = self.config()
+        before.pop("_config_version", None)
+        (self.home / "config.yaml").write_text(yaml.safe_dump(before))
+        result = start()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.maxDiff = None
+        self.assertEqual(self.config(), dict(before, _config_version=self.latest_schema(),
+                                             voice={"voice_chat_mode": "chained"}))
+
+    def test_a_model_given_as_a_bare_name_is_migrated(self):
+        (self.home / "config.yaml").write_text(yaml.safe_dump({"model": "operator-model"}))
+        result = subprocess.run(["python3", str(FILES / "set-toolsets.py"), str(self.home), "memory"],
+                                env=self.env, check=False, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.config().get("_config_version"), self.latest_schema(), result.stderr)
+        self.assertIn("operator-model", yaml.safe_dump(self.config()["model"]))
+
+    # The schema this package ships. Raise it with upstream's, after reading what the new steps do.
+    SHIPPED_SCHEMA = 61
+
+    def test_upstreams_next_steps_leave_what_the_router_wrote(self):
+        # Upstream's own migration runs inside the gateway, after the bridge. A step that adds a tool
+        # there would give one start a tool UCI does not name, as step 45 did with `connections`.
+        kept = ("platform_toolsets", "mcp_servers", "plugins", "agent")
+
+        def changed_from(version):
+            (self.home / "config.yaml").unlink(missing_ok=True)
+            self.assertEqual(self.bridge("owner", factor="pin", mcp="http://127.0.0.1:8730/mcp").returncode, 0)
+            config = dict(self.config(), _config_version=version)
+            (self.home / "config.yaml").write_text(yaml.safe_dump(config))
+            self.assertTrue(self.upstream_boot_migration()["ok"])
+            return [key for key in kept if self.config().get(key) != config.get(key)]
+        self.assertEqual(changed_from(33), ["platform_toolsets"], "measured nothing: step 45 is not seen")
+        self.assertEqual(changed_from(self.SHIPPED_SCHEMA), [])
+
     def test_a_version_the_file_already_names_is_upstreams_to_change(self):
         for version in (5, 33):
             with self.subTest(version=version):
@@ -1449,12 +1499,15 @@ procd_close_service
     def test_a_migration_that_fails_does_not_stop_the_start(self):
         # The file then stays without a version, so the next start tries again.
         faults = {"raises": "raise RuntimeError('operator-canary')",
-                  "a step failed": "return dataclasses.replace(real(*a, **k), failed_step=43)"}
+                  "a step failed": "return dataclasses.replace(real(*a, **k), failed_step=43)",
+                  "a step raises": "m.MIGRATIONS = tuple((v, boom if v == 58 else f) for v, f in m.MIGRATIONS); "
+                                   "return real(*a, **k)"}
         for name, body in faults.items():
             with self.subTest(fault=name):
                 (self.home / "config.yaml").write_text(yaml.safe_dump({"operator_note": "kept"}))
                 bridge = str(FILES / "set-toolsets.py")
                 script = ("import dataclasses, runpy, sys\nimport hermes_cli.config_migrations as m\n"
+                          "def boom(*a, **k):\n    raise ValueError('operator-canary')\n"
                           f"real = m.plan_migrations\ndef broken(*a, **k):\n    {body}\n"
                           f"m.plan_migrations = broken\nsys.argv = {[bridge, str(self.home), 'memory']!r}\n"
                           f"runpy.run_path({bridge!r}, run_name='__main__')\n")
@@ -2958,7 +3011,8 @@ def refused(obj, method, tool="ubus_call"):
 print(json.dumps({
     "reads": {m: refused("netryx", m) for m in json.loads(os.environ["READS"])},
     "others": {name: refused(*name.split(".", 1)) for name in json.loads(os.environ["OTHERS"])},
-    "tools": {t: refused("netryx", "status", t) for t in ("uci_apply", "uci_confirm", "exec", "apk_add", "ubus_list", "uci_get", "ubus_read")},
+    "tools": {t: refused("netryx", "status", t) for t in ("uci_apply", "uci_confirm", "exec", "apk_add", "ubus_list", "uci_get")},
+    "read_tool": {name: refused(*name.split(".", 1), "ubus_read") for name in ("netryx.status", "rc.list", "netryx.devices2", "netryx.serve")},
 }))
 """
         others = ["netryx.serve", "netryx.set", "netryx.reload", "netryx.devices2", "netryx.*", "system.reboot",
@@ -2977,7 +3031,10 @@ print(json.dumps({
         # every change tool is refused.
         self.assertEqual({t: bool(answer["tools"][t]) for t in answer["tools"]},
                          {"uci_apply": True, "uci_confirm": True, "exec": True, "apk_add": True,
-                          "ubus_list": False, "uci_get": False, "ubus_read": False})
+                          "ubus_list": False, "uci_get": False})
+        # ubus_read is held to the same names, so a read openwrt-mcp adds to its own list waits here too.
+        self.assertEqual({name: bool(why) for name, why in answer["read_tool"].items()},
+                         {"netryx.status": False, "rc.list": False, "netryx.devices2": True, "netryx.serve": True})
 
     # ---- Questions from netryx, the router's console (hermes.api) ----
     # netryx shows the owner a stretch of traffic and asks the agent on the same router what it was. The
@@ -3616,7 +3673,8 @@ uci commit hermes
                 self.assertFalse(covers(policies["change_ubus"]["scopes"], "service.list"))
 
     def test_owner_note_speaks_of_a_terminal_only_to_an_agent_that_has_one(self):
-        for tools, has in (("file,terminal,memory", True), ("hermes-telegram", True), ("", True),
+        for tools, has in (("file,terminal,memory", True), ("hermes-telegram", True), ("debugging", True), ("", False),
+                           ("hermes-webhook", False),
                            ("file,web,memory,skills,clarify", False)):
             with self.subTest(tools=tools):
                 (self.home / "config.yaml").unlink(missing_ok=True)
@@ -3633,7 +3691,7 @@ uci commit hermes
         # and a package's settings are read, and that a start is not confirmed until rc list says
         # running, whatever the factor, and the gateway loads it.
         sentences = ("Look at the router's state with ubus_read where you have it",
-                     "Read a service's state with rc list",
+                     "Read a service's state with that tool or ubus_call on rc list",
                      "whether the service is enabled and running",
                      "a package's settings with uci_get on its config",
                      "never tell the owner a service started until rc list says it is running")

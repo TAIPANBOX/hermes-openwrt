@@ -100,6 +100,7 @@ leaves `providers` untouched; set and empty removes the entries this package wro
 from __future__ import annotations
 
 import copy
+import logging
 import os
 import re
 import sys
@@ -140,7 +141,7 @@ OWNER_NOTE_NO_TERMINAL = ("You have no terminal, so you cannot ping or trace a r
               "the router's state and log show. ")
 OWNER_NOTE_ROUTER = ("Look at the router's state with ubus_read where you have it: it can change nothing, and it "
               "stays allowed when ubus_call is refused. "
-              "Read a service's state with rc list, giving its name (it answers "
+              "Read a service's state with that tool or ubus_call on rc list, giving its name (it answers "
               "whether the service is enabled and running), and a package's settings with uci_get "
               "on its config; never tell the owner a service started until rc list says it is "
               "running. "
@@ -232,11 +233,11 @@ PACKAGE_GRANTS = ("off", "granted")
 NETWORKS = ("limited", "open")
 
 
-def _has_terminal(raw: str) -> bool:
-    """Whether the toolsets UCI names give a terminal: by name, in one of upstream's own bundles, or by
-    naming none, which leaves upstream's default."""
-    names = [name.strip() for name in raw.split(",") if name.strip()]
-    return not names or any(name in ("terminal", "all", "*") or name.startswith("hermes-") for name in names)
+def _has_terminal(toolsets) -> bool:
+    """Whether the toolsets UCI names give a terminal, as upstream resolves them: `debugging` and
+    `coding` do, `hermes-webhook` does not. None named is written as an empty list, which gives none."""
+    from tools.toolsets import resolve_toolset
+    return any("terminal" in resolve_toolset(name) for name in toolsets if name != "no_mcp")
 
 
 def _note_for(profile, factor: str, packages: bool = False, approvals=None, network=None,
@@ -483,9 +484,11 @@ def _to_current_schema(config: dict, fresh: bool) -> None:
     current by definition. An older one first gets the steps upstream keeps for a file without a
     version, planned in memory: this bridge is the file's one writer, and .env is not touched. A
     version already there is upstream's to change. Upstream repairs a section of the wrong type by
-    replacing it; here that is a failure, so the checks below refuse the file and name the section. The one
-    exception is a model given as a bare name, which both accept. A failure leaves the file without a version, so the
-    next start tries again, and never stops this one.
+    replacing it; here that is a failure that names the section, and the checks below refuse the file where
+    the section is one this bridge writes. The one exception is a model given as a bare name, which both
+    accept. A failure leaves the file without a version, so the next start tries again, and never stops
+    this one. Upstream logs a step's own error, and with no log set up that goes to stderr with whatever
+    value is in it, so its log is off while the steps run.
     """
     if VERSION_KEY in config:
         return
@@ -494,12 +497,18 @@ def _to_current_schema(config: dict, fresh: bool) -> None:
         latest = DEFAULT_CONFIG[VERSION_KEY]
         if not fresh:
             from hermes_cli.config_migrations import plan_migrations
-            plan = plan_migrations(config, 0, target_ver=latest, unversioned=True, config_only=True)
+            logging.disable(logging.CRITICAL)
+            try:
+                plan = plan_migrations(config, 0, target_ver=latest, unversioned=True, config_only=True)
+            finally:
+                logging.disable(logging.NOTSET)
             if plan.failed_step is not None or plan.refused_reason is not None:
                 raise RuntimeError
             migrated = dict(plan.document)
-            if any(_retyped(config[key], migrated.get(key)) for key in config
-                   if not (key == "model" and isinstance(config[key], str))):
+            wrong = [key for key in config if _retyped(config[key], migrated.get(key))
+                     and not (key == "model" and isinstance(config[key], str))]
+            if wrong:
+                sys.stderr.write(f"hermes-config: config.yaml: {wrong[0]!r} holds a value of the wrong type\n")
                 raise TypeError
             config.clear()
             config.update(migrated)
@@ -808,7 +817,7 @@ def main() -> int:
                 raise ValueError("HERMES_OPENWRT_NETWORK must be limited or open")
             mcp_on = len(sys.argv) >= 4 and bool(sys.argv[3])
             note = _note_for(profile, factor, packages_on, approvals if mcp_on else None, network,
-                             terminal=_has_terminal(raw))
+                             terminal=_has_terminal(wanted))
             agent_cfg = config.get("agent")
             if agent_cfg is None and note:
                 agent_cfg = config["agent"] = {}

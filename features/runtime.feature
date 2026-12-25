@@ -1056,6 +1056,30 @@ Feature: What is set on the router is what the gateway runs with
     Then the start is refused, the section is named, and the file is as the operator left it
     # -> check_a_migration_never_repairs_what_the_operator_wrote_wrong
 
+  Scenario: a section of the wrong type is named, its value never printed
+    Given a config.yaml with no version and a wrong value in a section the router's settings do not touch
+    When the bridge runs
+    Then the start goes on, one line names the section, and the value stays in the file and out of the output
+    # -> check_a_section_of_the_wrong_type_the_bridge_does_not_write_is_named
+
+  Scenario: the file an earlier package wrote keeps everything and gains the version
+    Given the whole config.yaml the bridge writes, without its version
+    When the bridge runs at the next start
+    Then the file is the same but for the version and upstream's one setting for older files
+    # -> check_the_file_an_earlier_package_wrote_keeps_everything_and_gains_the_version
+
+  Scenario: a model given as a bare name is migrated
+    Given a config.yaml with no version whose model is only a name
+    When the bridge runs
+    Then the version is there and the name is kept
+    # -> check_a_model_given_as_a_bare_name_is_migrated
+
+  Scenario: upstream's next migration steps leave what the router wrote
+    Given a config.yaml at the schema this package ships
+    When upstream's own migration runs inside the gateway
+    Then the toolsets, servers, plugins and agent settings are those the router wrote
+    # -> check_upstreams_next_steps_leave_what_the_router_wrote
+
   Scenario: a version the file already names is left to upstream
     Given a config.yaml that names its schema version
     When the bridge runs

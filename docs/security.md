@@ -705,7 +705,7 @@ the bridge enables it in the owner profile only, in `plugins.enabled`, and takes
 `plugins.disabled` there. It is Python standard library only, and what fails on the secret
 path drops the message: Hermes lets a message proceed when a hook raises, so nothing on that
 path raises. A scheduled job cannot change the router even while a window is open: a
-`pre_tool_call` hook refuses `uci_apply`, `uci_confirm` and any `ubus_call` outside the
+`pre_tool_call` hook refuses `uci_apply`, `uci_confirm` and any `ubus_call` or `ubus_read` outside the
 read list, for a run Hermes marks as scheduled. That holds for a subagent the job hands
 the change to: on a Brume 2 on 2026-10-04, with a window open, a job limited to one run
 (`--repeat 1`) delegated a `uci_apply` to a subagent (synchronously, as Hermes 0.21.5 runs
