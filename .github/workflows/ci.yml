@@ -61,6 +61,8 @@ jobs:
         run: ./scripts/test-apk-retry.sh
       - name: a pull request runs every leg its files touch, and documentation none
         run: ./scripts/test-ci-subjects.sh
+      - name: the gates cut into parts still run everything once, and a red part is red
+        run: ./scripts/gate-ci-parts.sh && ./scripts/teeth-ci-parts.sh
       - name: hw-flow.sh reads the router's log from its own mark, never an earlier run's
         run: ./scripts/test-hw-flow.sh
       - name: the agent reaches the internet and its model and not the router or the house, with real nft
@@ -257,9 +259,12 @@ jobs:
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite) && matrix.suite == 'core'
         run: ARCH=${{ matrix.arch }} ./scripts/gate-luci.sh
 
+      # Three parts at once on this one runner (scripts/run-parts.sh): the suite mostly waits, and as
+      # one run it took about 45 min of this leg's 50 to 60. Each part has its own container, runs its
+      # tests on the clean product, the mutants those tests catch, and the tests again.
       - name: gateway controls and their mutation tests
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite) && matrix.suite == 'runtime'
-        run: ARCH=${{ matrix.arch }} ./scripts/gate-runtime.sh
+        run: ARCH=${{ matrix.arch }} ./scripts/run-parts.sh 3 ./scripts/gate-runtime.sh
 
       # A gate nobody has seen go red is a gate nobody has tested. Each fault below is
       # one a real change could introduce, and each must be caught by a different check.
@@ -284,9 +289,10 @@ jobs:
 
       # Every shard plants every fault and runs the gate for its own quarter of them, and each
       # checks the count of what was planted, so a fault dropped from the script fails all four.
+      # A quarter runs as two parts at once (scripts/run-parts.sh), which the gate's waits allow.
       - name: the web interface's gate has teeth, quarter ${{ matrix.suite }}
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite) && startsWith(matrix.suite, 'luci-teeth-')
-        run: ARCH=${{ matrix.arch }} SHARD=${MATRIX_SUITE#luci-teeth-}/4 ./scripts/teeth-luci.sh
+        run: ARCH=${{ matrix.arch }} SHARD=${MATRIX_SUITE#luci-teeth-}/4 ./scripts/run-parts.sh 2 ./scripts/teeth-luci.sh
         env:
           MATRIX_SUITE: ${{ matrix.suite }}
 

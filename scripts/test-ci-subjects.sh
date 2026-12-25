@@ -30,6 +30,9 @@ run_cases() {
 	case_ "the unlock gate" "[$UNLOCK]" scripts/gate-unlock.sh scripts/unlock-harness.py
 	case_ "the usb teeth" "[$USB]" scripts/teeth-usb.sh
 	case_ "the runtime tests" '["runtime"]' scripts/test-runtime.py
+	case_ "the runtime parts" '["runtime"]' scripts/runtime-parts.py scripts/runtime-weights.tsv
+	case_ "the part runner" '["runtime","luci-teeth-0","luci-teeth-1","luci-teeth-2","luci-teeth-3"]' scripts/run-parts.sh
+	case_ "the parts gate, which the scenarios job runs" '[]' scripts/gate-ci-parts.sh scripts/teeth-ci-parts.sh
 	case_ "the package gate" '["core","teeth"]' scripts/gate-package.sh
 	case_ "the workflow" "$ALL" .github/workflows/ci.yml
 	case_ "the upstream pin" "$ALL" package/upstream/upstream.env

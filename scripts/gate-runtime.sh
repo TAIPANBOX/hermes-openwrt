@@ -32,10 +32,19 @@ LLMGW="$ROOT/build/$LINE/$ARCH-llm-gateway"
 # (e.g. RuntimeTests.test_x), and the mutation tests are skipped. No arguments runs the
 # full suite followed by teeth-runtime.py, as before.
 RUNTIME_TESTS="$*"
+# PART=j/N (run-parts.sh) runs one share of the suite: its tests on the clean product, the mutants
+# whose named test is one of them, and the same tests again on the restored product.
+PART_TESTS=""
+if [ -n "${PART:-}" ]; then
+    [ -z "$RUNTIME_TESTS" ] || { echo 'gate-runtime: PART and test names do not go together' >&2; exit 1; }
+    names=$(python3 "$ROOT/scripts/runtime-parts.py" "$PART") || exit 1
+    PART_TESTS=$(echo $names)
+    echo "gate-runtime: part $PART, $(echo "$names" | wc -l | tr -d ' ') tests"
+fi
 # This privileged container has a PRIVATE cgroup namespace and no writable host
 # mounts. Its root cgroup is the disposable container, never the host namespace.
 docker run -v "$ROOT/scripts/apk-retry.sh:/apk-retry.sh:ro" ${APK_CACHE:+-v "$APK_CACHE:/apk-cache"} --rm -i --platform "linux/$ARCH" --privileged --cgroupns private --memory 1g \
-    -e RUNTIME_TESTS="$RUNTIME_TESTS" -e TEETH_ONLY="${TEETH_ONLY:-}" -e LLM_GATEWAY_DIR=/llm-gateway -v "$LLMGW:/llm-gateway:ro" \
+    -e RUNTIME_TESTS="$RUNTIME_TESTS" -e PART_TESTS="$PART_TESTS" -e TEETH_ONLY="${TEETH_ONLY:-}" -e LLM_GATEWAY_DIR=/llm-gateway -v "$LLMGW:/llm-gateway:ro" \
     -v "$ROOT:/src:ro" -v "$BUILD:/build:ro" -v "$BUILD-telegram:/addon:ro" -v "$MCP:/openwrt-mcp.apk:ro" "$IMAGE" sh -s <<'CONTAINER'
 . /apk-retry.sh  # apk retries a download the feed cut off; see the file
 set -eu
@@ -83,6 +92,9 @@ cp /usr/lib/hermes-agent/gateway-boot/sitecustomize.py /tmp/product/gateway-boot
 export PRODUCT_FILES=/tmp/product
 if [ -n "${RUNTIME_TESTS:-}" ]; then
     python3 /src/scripts/test-runtime.py $RUNTIME_TESTS
+elif [ -n "${PART_TESTS:-}" ]; then
+    python3 /src/scripts/test-runtime.py $(printf 'RuntimeTests.%s ' $PART_TESTS)
+    TEETH_TESTS="$PART_TESTS" python3 /src/scripts/teeth-runtime.py
 else
     python3 /src/scripts/test-runtime.py
     python3 /src/scripts/teeth-runtime.py
