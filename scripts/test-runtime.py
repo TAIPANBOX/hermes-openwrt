@@ -3684,6 +3684,13 @@ uci commit hermes
                 self.assertEqual("Your terminal runs in a sandbox" in prompt, has)
                 self.assertEqual("You have no terminal" in prompt, not has)
                 self.assertIn("Look at the router's state with ubus_read", prompt)
+        # The init always hands the bridge the providers UCI names, none or some: that is another list.
+        for raw in ("", "second|Second|http://127.0.0.1:9/v1|/etc/hermes-agent/second.key|gpt-4o-mini"):
+            with self.subTest(providers=raw), patch.dict(self.env, HERMES_OPENWRT_PROVIDERS=raw):
+                (self.home / "config.yaml").unlink(missing_ok=True)
+                result = self.bridge("owner", factor="pin", tools="terminal,memory")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("use your own terminal", self.config()["agent"]["system_prompt"])
 
     def test_owner_note_says_how_to_read_a_service_and_its_settings(self):
         # The same run on 2026-10-09: having started three services it could not see, the agent told

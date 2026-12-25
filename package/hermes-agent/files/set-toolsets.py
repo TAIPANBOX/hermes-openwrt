@@ -682,7 +682,7 @@ def main() -> int:
         # main model above and /model offers these beside it.
         raw_providers = os.environ.get("HERMES_OPENWRT_PROVIDERS")
         if raw_providers is not None:
-            wanted = _uci_providers(raw_providers)
+            uci_providers = _uci_providers(raw_providers)
             providers = config.get("providers")
             if providers is None:
                 providers = {}
@@ -694,9 +694,9 @@ def main() -> int:
                 return isinstance(entry, dict) and bool(KEY_ENV.match(str(entry.get("key_env") or "")))
 
             for name in list(providers):
-                if ours(providers[name]) and name not in wanted:
+                if ours(providers[name]) and name not in uci_providers:
                     del providers[name]
-            for name, entry in wanted.items():
+            for name, entry in uci_providers.items():
                 if name in providers and not ours(providers[name]) and providers[name] != entry:
                     raise ValueError(f"providers.{name} is operator-owned; rename it or the UCI provider section")
                 providers[name] = entry
