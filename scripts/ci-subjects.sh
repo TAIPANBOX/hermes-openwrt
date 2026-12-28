@@ -35,7 +35,7 @@ legs_for() {
 			echo "" ;;
 		.github/workflows/upstream-watch.yml|.github/workflows/secretscan.yml|scripts/hw-flow.sh|scripts/luci-preview.sh)
 			echo "" ;;
-		scripts/gate-scenarios-bound.sh|scripts/gate-named-routers.sh|scripts/teeth-named-routers.sh|scripts/gate-figures.sh|scripts/teeth-figures.sh|scripts/figures.py|scripts/docs_links.py|scripts/gate-upstream-watch.sh|scripts/teeth-upstream-watch.sh|scripts/upstream-watch.sh|scripts/test-apk-retry.sh|scripts/test-ci-subjects.sh|scripts/test-hw-flow.sh|scripts/gate-ci-parts.sh|scripts/teeth-ci-parts.sh)
+		scripts/gate-scenarios-bound.sh|scripts/gate-named-routers.sh|scripts/teeth-named-routers.sh|scripts/gate-invariants-indexed.sh|scripts/teeth-invariants-indexed.sh|scripts/gate-figures.sh|scripts/teeth-figures.sh|scripts/figures.py|scripts/docs_links.py|scripts/gate-upstream-watch.sh|scripts/teeth-upstream-watch.sh|scripts/upstream-watch.sh|scripts/test-apk-retry.sh|scripts/test-ci-subjects.sh|scripts/test-hw-flow.sh|scripts/gate-ci-parts.sh|scripts/teeth-ci-parts.sh)
 			echo "" ;;
 		# the agent's network limits, whose gate needs no built package and runs in the scenarios job
 		scripts/gate-network.sh|scripts/test-network.py|scripts/teeth-network.py)
