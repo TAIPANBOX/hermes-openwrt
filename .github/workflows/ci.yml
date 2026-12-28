@@ -132,6 +132,15 @@ jobs:
       - name: the package cache exists and belongs to the runner
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)
         run: mkdir -p ~/apk-cache && echo "APK_CACHE=$HOME/apk-cache" >> "$GITHUB_ENV"
+      # Every leg needs the same pinned upstream archive, and all of them asking GitHub for it at once
+      # was answered 429 (two runs on 2026-12-28). The key is the pin, and package/upstream/fetch.sh
+      # checks the sha256 of what it finds here before it uses it.
+      - name: keep the pinned upstream archive between runs
+        if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)
+        uses: actions/cache@v6
+        with:
+          path: build/upstream
+          key: upstream-${{ hashFiles('package/upstream/upstream.env') }}
 
       - name: build the package inside OpenWrt ${{ matrix.arch }}
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)

@@ -37,10 +37,12 @@ TMP="$OUT.part"
 rm -f "$TMP"
 # A token only raises the rate limit; the archive is public. CI has GITHUB_TOKEN.
 TOKEN=${GH_TOKEN:-${GITHUB_TOKEN:-}}
+# No --retry-delay: curl then doubles its wait (1 s, 2 s, 4 s...) and obeys Retry-After. A fixed 5 s
+# gave up on a 429 after about half a minute.
 if [ -n "$TOKEN" ]; then
-	curl -sSfL --retry 4 --retry-delay 5 -H "Authorization: Bearer $TOKEN" -o "$TMP" "$URL"
+	curl -sSfL --retry 8 --retry-max-time 300 -H "Authorization: Bearer $TOKEN" -o "$TMP" "$URL"
 else
-	curl -sSfL --retry 4 --retry-delay 5 -o "$TMP" "$URL"
+	curl -sSfL --retry 8 --retry-max-time 300 -o "$TMP" "$URL"
 fi
 
 got=$(sha256 "$TMP")
