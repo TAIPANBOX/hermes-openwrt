@@ -63,6 +63,7 @@ running system. Run them with `ARCH=aarch64_generic`, after the builds above.
 | the Telegram add-on | `./scripts/gate-telegram.sh` and `./scripts/teeth-telegram.sh` |
 | the upstream pin or its libraries | `./scripts/gate-upstream.sh` and `./scripts/teeth-upstream.sh` |
 | file ownership in a package | `./scripts/gate-apk-owner.sh` and `./scripts/teeth-apk-owner.sh` |
+| an invariant or `CLAUDE.md` | `./scripts/gate-invariants-indexed.sh` and `./scripts/teeth-invariants-indexed.sh` |
 | anything, docs included | `./scripts/gate-scenarios-bound.sh` and `./scripts/gate-named-routers.sh` |
 
 The teeth scripts plant faults in the product and require the matching check to catch each
@@ -79,8 +80,9 @@ as two, at once on one runner (`./scripts/run-parts.sh 3 ./scripts/gate-runtime.
    command and the failure in the pull request. A check that has never failed proves nothing.
 3. **A new check has teeth.** Add a fault to the matching teeth script that only your check
    catches.
-4. **The invariants stay true.** [CLAUDE.md](CLAUDE.md) lists them, each with the gate that
-   holds it. A change that alters one updates its text and its gate in the same pull request.
+4. **The invariants stay true.** [CLAUDE.md](CLAUDE.md) lists them, and
+   `docs/invariants/<number>.md` holds each one's text and the gate that holds it. A change that
+   alters one updates its text and its gate in the same pull request.
 5. **No secret goes anywhere it can be read.** Keys and tokens stay out of tests, logs,
    command lines, UCI and procd's service table. Use synthetic ones in tests.
 6. **The scope stays.** OpenWrt 25.12, apk, ARM. The repository names only the routers it is

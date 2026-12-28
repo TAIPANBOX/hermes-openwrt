@@ -21,6 +21,7 @@ case_() {  # $1 name, $2 expected JSON, rest: changed files
 }
 run_cases() {
 	case_ "documentation only" '[]' README.md docs/security.md CLAUDE.md features/unlock.feature
+	case_ "an invariant and the gate over the list" '[]' docs/invariants/13.md scripts/gate-invariants-indexed.sh scripts/teeth-invariants-indexed.sh
 	case_ "the README's figures" '[]' docs/measurements/figures.json scripts/figures.py docs/boxes.svg
 	case_ "the network gate, which the scenarios job runs" '[]' scripts/gate-network.sh scripts/test-network.py scripts/teeth-network.py
 	case_ "the hourly watch the unlock gate runs" "[$UNLOCK]" docs/examples/router_check.sh
