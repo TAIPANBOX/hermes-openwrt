@@ -21,7 +21,7 @@
 # look at a change of that repository.
 set -eu
 
-OPENWRT_MCP_COMMIT=6585a6a6915ca3a8df9ee6547a71071a48322b65
+OPENWRT_MCP_COMMIT=20e4d839ac0c50a7301e070844d2f5549e5f5f80
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ARCH=${1:-aarch64_generic}
