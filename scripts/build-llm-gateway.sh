@@ -20,7 +20,7 @@
 # by hand, for a look at a change of that repository.
 set -eu
 
-LLM_GATEWAY_COMMIT=6f623c4415100709e47c81bacbdebdfd04178f52
+LLM_GATEWAY_COMMIT=9a2051db3c2f963289d848efa648c254d6fda17d
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ARCH=${1:-aarch64_generic}

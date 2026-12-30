@@ -190,15 +190,16 @@ jobs:
       # the merge of the fork's PR #25 (version 0.5.0.11, tag v0.5.0-taipanbox.11), which releases its PR #24:
       # the router is told when the owner's chat changes (owner_bot_tells_the_router). Since then it is
       # 2577120, the merge of the fork's PR #28 (version 0.5.0.12, tag v0.5.0-taipanbox.12): the tool listing
-      # passes tokenfuse's poisoning scan, so a gateway no longer labels it suspected_injection. Now it is 6585a6a, the merge of
+      # passes tokenfuse's poisoning scan, so a gateway no longer labels it suspected_injection. Then 6585a6a, the merge of
       # the fork's PR #31 (version 0.5.0.13, tag v0.5.0-taipanbox.13): an apply nobody confirmed is undone
-      # whatever the config holds by then, also after a power cut at any step. Before them, baf6669
-      # (v0.5.0-taipanbox.1). scripts/build-openwrt-mcp.sh holds the same commit and refuses another.
+      # whatever the config holds by then, also after a power cut at any step. Now it is
+      # 20e4d83, the merge of the fork's PR #34 (version 0.5.0.14): ubus_read, the reading half of ubus_call.
+      # Before them, baf6669 (v0.5.0-taipanbox.1). scripts/build-openwrt-mcp.sh holds the same commit and refuses another.
       - uses: actions/checkout@v7
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)
         with:
           repository: TAIPANBOX/openwrt-mcp
-          ref: 6585a6a6915ca3a8df9ee6547a71071a48322b65
+          ref: 20e4d839ac0c50a7301e070844d2f5549e5f5f80
           path: openwrt-mcp-src
       - uses: actions/setup-go@v7
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite)
@@ -209,7 +210,8 @@ jobs:
         run: OPENWRT_MCP_SRC="$PWD/openwrt-mcp-src" ./scripts/build-openwrt-mcp.sh ${{ matrix.arch }}
       # hermes.main.llm_gateway pairs the agent with llm-gateway, the router's own gateway to the
       # house's model servers, through that program's command line; the runtime gate runs the real
-      # one, built from a pinned commit like openwrt-mcp: 6f623c4, its main, where the daemon has lost
+      # one, built from a pinned commit like openwrt-mcp: 9a2051d, its
+      # 0.1.0-r5, TLS 1.3 only on the LAN port. Before it, 6f623c4, where the daemon has lost
       # root (its own account, a jail, no capabilities, its own seccomp filter) and `prepare` does
       # the root work. Before it, 562ba8e, as published (v0.1.0). scripts/build-llm-gateway.sh holds
       # the same commit and refuses another.
@@ -217,7 +219,7 @@ jobs:
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite) && matrix.suite == 'runtime'
         with:
           repository: TAIPANBOX/openwrt-llm-gateway
-          ref: 6f623c4415100709e47c81bacbdebdfd04178f52
+          ref: 9a2051db3c2f963289d848efa648c254d6fda17d
           path: llm-gateway-src
       - name: build llm-gateway for the runtime gate
         if: contains(fromJSON(needs.subjects.outputs.legs), matrix.suite) && matrix.suite == 'runtime'
