@@ -19,8 +19,9 @@ routers.
 ![The agent runs on the router, the model runs elsewhere, and the router itself is reached through a narrow audited window](docs/hero.svg)
 
 **Current release** ([taipanbox.github.io/hermes-openwrt](https://taipanbox.github.io/hermes-openwrt/)):
-`hermes-agent` 1.1.1-r1, `openwrt-mcp` 0.5.0.13-r1, `luci-app-hermes` 0.21.5-r8,
-`hermes-agent-telegram` 1.1.1-r1. 1.1.1-r1 moves the agent to Hermes 1.1.1, with the settings and data
+`hermes-agent` 1.1.1-r2, `openwrt-mcp` 0.5.0.14-r1, `luci-app-hermes` 0.21.5-r8,
+`hermes-agent-telegram` 1.1.1-r2. 1.1.1-r2 lets the agent read over ubus with `ubus_read`, a tool that can only
+look, and has upstream's settings migrations run at start instead of being skipped. 1.1.1-r1 moves the agent to Hermes 1.1.1, with the settings and data
 of 1.0.8 kept as they are; a scheduled job the agent proposes by itself, or one that can change something,
 now asks for your consent on a card. 1.0.8-r1
 moved it to Hermes 1.0.8: a model endpoint that never
